@@ -1,6 +1,9 @@
 // ============================================================================
-// BOBA LEGEND — 3v3 Assetless HTML5 Canvas MOBA Prototype (HD Retina + Minions)
-// Forced Fullscreen & Landscape Enforcement + Auto-Rotation Fallback
+// BOBA LEGEND — 3v3 Assetless HTML5 Canvas MOBA (HD Retina + Lobby)
+// Expanded 1.8x Land of Dawn Arena + Wide Camera + Calibrated Combat Ranges
+// Lane-Role Attack Range System (Top: Archer 162, Mid: Mage 145, Bot: Tank 74) + Widened Tower Range (185/210)
+// Symmetric Enemy Lane Mirroring + Level Progression (Start Lv.1) + Gold Economy, 6-Slot Item Build & Shop
+// Manual Skill Aiming for SHOT (S1), DASH (S2) & LV.8 ULTIMATE (ULT) + Balanced HP/Damage Pacing
 // ============================================================================
 
 (() => {
@@ -12,7 +15,6 @@
   function applyViewportAndStyles() {
     if (typeof document === 'undefined') return;
 
-    // Ensure viewport meta tag locks zoom and supports notch/cutout full-bleed
     let viewportMeta = document.querySelector('meta[name="viewport"]');
     if (!viewportMeta) {
       viewportMeta = document.createElement('meta');
@@ -22,7 +24,6 @@
     viewportMeta.content =
       'width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover';
 
-    // Inject full-bleed lock styles to prevent scrollbars, pull-to-refresh, or selection
     const styleId = 'boba-fullscreen-lock-style';
     if (!document.getElementById(styleId)) {
       const style = document.createElement('style');
@@ -42,7 +43,7 @@
           height: 100% !important;
           overflow: hidden !important;
           overscroll-behavior: none !important;
-          background-color: #4c210b !important;
+          background-color: #3b1908 !important;
           position: fixed !important;
           inset: 0 !important;
         }
@@ -69,9 +70,8 @@
   }
   const ctx = canvas.getContext('2d', { alpha: false });
 
-  // Viewport & logical landscape dimensions
-  let viewW = window.innerWidth;
-  let viewH = window.innerHeight;
+  let viewW = window.innerWidth || document.documentElement.clientWidth || 800;
+  let viewH = window.innerHeight || document.documentElement.clientHeight || 450;
   let logicalW = viewW;
   let logicalH = viewH;
   let isRotatedPortrait = false;
@@ -192,9 +192,42 @@
       osc.stop(now + duration + 0.02);
     }
 
+    uiClick() {
+      this.playTone(520, 740, 0.075, 'triangle', 0.12);
+    }
+
+    uiStart() {
+      this.playTone(440, 659.25, 0.12, 'triangle', 0.15, 0);
+      this.playTone(659.25, 880, 0.18, 'triangle', 0.16, 0.08);
+    }
+
+    coin() {
+      this.playTone(987.77, 987.77, 0.07, 'sine', 0.11, 0);
+      this.playTone(1318.51, 1318.51, 0.14, 'sine', 0.12, 0.055);
+    }
+
+    buyItem() {
+      this.playTone(523.25, 659.25, 0.09, 'triangle', 0.14, 0);
+      this.playTone(783.99, 1046.5, 0.16, 'triangle', 0.16, 0.06);
+    }
+
+    sellItem() {
+      this.playTone(659.25, 440, 0.14, 'triangle', 0.12, 0);
+    }
+
     slash() {
       this.playTone(520, 140, 0.12, 'triangle', 0.15);
       this.playTone(280, 90, 0.1, 'sawtooth', 0.06);
+    }
+
+    archerShot() {
+      this.playTone(680, 320, 0.085, 'triangle', 0.13);
+      this.playTone(920, 520, 0.06, 'sine', 0.08, 0.015);
+    }
+
+    mageShot() {
+      this.playTone(380, 720, 0.11, 'sine', 0.13);
+      this.playTone(560, 420, 0.09, 'triangle', 0.08, 0.02);
     }
 
     bobaShot() {
@@ -209,6 +242,12 @@
     dash() {
       this.playTone(190, 540, 0.18, 'sine', 0.14);
       this.playTone(320, 740, 0.15, 'triangle', 0.08, 0.03);
+    }
+
+    ultimate() {
+      this.playTone(150, 580, 0.24, 'sawtooth', 0.14, 0);
+      this.playTone(440, 880, 0.28, 'triangle', 0.18, 0.06);
+      this.playTone(659.25, 1318.5, 0.34, 'sine', 0.14, 0.12);
     }
 
     turretShot(isEnemy = true) {
@@ -250,16 +289,591 @@
   const sfx = new SoundSynth();
 
   // --------------------------------------------------------------------------
-  // 2. ARENA GEOMETRY, LANES, TURRETS & BUSHES
+  // 2. ITEM CATALOG, BUILD PRESETS & ECONOMY CONSTANTS
   // --------------------------------------------------------------------------
-  const ARENA = {
-    straightHalfW: 460,
-    capRadius: 385,
-    laneHalfWidth: 24,
-    baseOffsetX: 690
+  const GOLD_CONFIG = {
+    startingGold: 260,
+    passivePerSec: 3.2,
+    minionLastHitMelee: 26,
+    minionLastHitRanged: 34,
+    minionAssistMelee: 13,
+    minionAssistRanged: 17,
+    heroKill: 145,
+    firstBloodBonus: 55,
+    turretTeamBonus: 120,
+    sellRefundRatio: 0.7
   };
 
-  function clampToArena(x, y, margin = 22) {
+  const LEVEL_CONFIG = {
+    startLevel: 1,
+    maxLevel: 15,
+    ultUnlockLevel: 8,
+    xpPerMinionMelee: 18,
+    xpPerMinionRanged: 24,
+    xpPerHeroKill: 95,
+    passiveXpPerSec: 4.5,
+    hpGainPerLevel: 26,
+    atkGainPerLevel: 2.4,
+    skillGainPerLevel: 4.0,
+    xpToNextLevel(level) {
+      return 135 + (level - 1) * 65;
+    }
+  };
+
+  const ULT_CONFIG = {
+    unlockLevel: 8,
+    baseCooldown: 28.0,
+    castTime: 0.26,
+    range: 280,
+    radius: 118,
+    baseDamage: 54,
+    skillScale: 0.72,
+    atkScale: 0.45,
+    stunDuration: 1.15,
+    shieldAmount: 55
+  };
+
+  const ITEM_CATALOG = [
+    // --- TIER 1: BASIC INGREDIENTS ---
+    {
+      id: 'tapioca_pearl',
+      name: 'TAPIOCA PEARL',
+      shortName: 'Tapioca',
+      tier: 1,
+      category: 'attack',
+      cost: 250,
+      buildsFrom: [],
+      statLine: '+6 Basic ATK',
+      passiveDesc: 'Mutiara kenyal yang memperkuat serangan dasar.',
+      accent: '#ffb74d',
+      stats: { atk: 6 }
+    },
+    {
+      id: 'ice_cube',
+      name: 'ICE CUBE',
+      shortName: 'Ice Cube',
+      tier: 1,
+      category: 'skill',
+      cost: 250,
+      buildsFrom: [],
+      statLine: '+8 Skill DMG • -8% CDR',
+      passiveDesc: 'Es batu segar mempercepat cooldown & memperkuat Boba Shot.',
+      accent: '#4fc3f7',
+      stats: { skillDmg: 8, cdr: 0.08 }
+    },
+    {
+      id: 'cheese_foam',
+      name: 'CHEESE FOAM',
+      shortName: 'Cheese Foam',
+      tier: 1,
+      category: 'defense',
+      cost: 300,
+      buildsFrom: [],
+      statLine: '+35 Max HP • +2 HP/s',
+      passiveDesc: 'Lapisan krim keju tebal yang memulihkan HP tiap detik.',
+      accent: '#fff176',
+      stats: { maxHp: 35, hpRegen: 2 }
+    },
+    {
+      id: 'wide_straw',
+      name: 'WIDE STRAW',
+      shortName: 'Wide Straw',
+      tier: 1,
+      category: 'mobility',
+      cost: 250,
+      buildsFrom: [],
+      statLine: '+18 Move SPD • -8% CDR',
+      passiveDesc: 'Sedotan lebar aerodinamis untuk rotasi jalur lebih cepat.',
+      accent: '#81c784',
+      stats: { speed: 18, cdr: 0.08 }
+    },
+
+    // --- TIER 2: CORE CRAFTED ITEMS ---
+    {
+      id: 'brown_sugar_blast',
+      name: 'BROWN SUGAR BLAST',
+      shortName: 'Sugar Blast',
+      tier: 2,
+      category: 'attack',
+      cost: 700,
+      buildsFrom: ['tapioca_pearl'],
+      statLine: '+14 ATK • +15% ATK SPD',
+      passiveDesc: 'Pasif Caramel Crit: Tiap serangan ke-3 memberi +50% Crit DMG.',
+      accent: '#ff9800',
+      stats: { atk: 14, atkSpeed: 0.15, caramelCrit: true }
+    },
+    {
+      id: 'dragon_cannon',
+      name: 'DRAGON PEARL ORB',
+      shortName: 'Dragon Orb',
+      tier: 2,
+      category: 'attack',
+      cost: 760,
+      buildsFrom: ['tapioca_pearl', 'ice_cube'],
+      statLine: '+10 ATK • +14 Skill • +20% Turret',
+      passiveDesc: 'Pasif Siege Pearl: +20% damage tambahan ke Turret musuh.',
+      accent: '#ff7043',
+      stats: { atk: 10, skillDmg: 14, turretBonus: 0.2 }
+    },
+    {
+      id: 'matcha_frost_orb',
+      name: 'MATCHA FROST ORB',
+      shortName: 'Matcha Orb',
+      tier: 2,
+      category: 'skill',
+      cost: 720,
+      buildsFrom: ['ice_cube'],
+      statLine: '+20 Skill DMG • -18% CDR',
+      passiveDesc: 'Pasif Chilled Boba: Boba Shot memperlambat musuh 28% (1.6s).',
+      accent: '#29b6f6',
+      stats: { skillDmg: 20, cdr: 0.18, chilledBoba: true }
+    },
+    {
+      id: 'taro_milk_shield',
+      name: 'TARO MILK SHIELD',
+      shortName: 'Taro Shield',
+      tier: 2,
+      category: 'defense',
+      cost: 750,
+      buildsFrom: ['cheese_foam'],
+      statLine: '+85 Max HP • +5 HP/s • -14% DMG',
+      passiveDesc: 'Pasif Boba Armor: Mengurangi semua damage masuk sebesar 14%.',
+      accent: '#ba68c8',
+      stats: { maxHp: 85, hpRegen: 5, dmgReduction: 0.14 }
+    },
+    {
+      id: 'aloe_regenerator',
+      name: 'ALOE VERA VAMP',
+      shortName: 'Aloe Vamp',
+      tier: 2,
+      category: 'defense',
+      cost: 700,
+      buildsFrom: ['cheese_foam', 'tapioca_pearl'],
+      statLine: '+55 Max HP • +7 ATK • +18% Vamp',
+      passiveDesc: 'Pasif Omnivamp: Memulihkan HP sebesar 18% dari damage serangan.',
+      accent: '#66bb6a',
+      stats: { maxHp: 55, atk: 7, omnivamp: 0.18 }
+    },
+    {
+      id: 'rocket_straw',
+      name: 'BOBA ROCKET STRAW',
+      shortName: 'Rocket Straw',
+      tier: 2,
+      category: 'mobility',
+      cost: 680,
+      buildsFrom: ['wide_straw'],
+      statLine: '+34 Move SPD • -20% CDR',
+      passiveDesc: 'Pasif Sugar Rush: Mengenai musuh memberi +26 SPD selama 1.6s.',
+      accent: '#aed581',
+      stats: { speed: 34, cdr: 0.2, sugarRush: true }
+    }
+  ];
+
+  const ITEM_MAP = Object.fromEntries(ITEM_CATALOG.map(it => [it.id, it]));
+
+  const BUILD_PRESETS = {
+    burst: {
+      id: 'burst',
+      label: 'BURST / CRIT',
+      order: [
+        'wide_straw',
+        'tapioca_pearl',
+        'brown_sugar_blast',
+        'rocket_straw',
+        'dragon_cannon',
+        'aloe_regenerator'
+      ]
+    },
+    skill: {
+      id: 'skill',
+      label: 'SKILL / SLOW',
+      order: [
+        'wide_straw',
+        'ice_cube',
+        'matcha_frost_orb',
+        'rocket_straw',
+        'dragon_cannon',
+        'taro_milk_shield'
+      ]
+    },
+    tank: {
+      id: 'tank',
+      label: 'TANK / REGEN',
+      order: [
+        'wide_straw',
+        'cheese_foam',
+        'taro_milk_shield',
+        'aloe_regenerator',
+        'rocket_straw',
+        'dragon_cannon'
+      ]
+    }
+  };
+
+  const SHOP_CATEGORIES = [
+    { id: 'all', label: 'SEMUA' },
+    { id: 'attack', label: 'ATK' },
+    { id: 'skill', label: 'SKILL' },
+    { id: 'defense', label: 'DEF' },
+    { id: 'mobility', label: 'SPD' }
+  ];
+
+  function getEffectiveItemCost(hero, itemId) {
+    const item = ITEM_MAP[itemId];
+    if (!item) return 9999;
+    let discount = 0;
+    const usedIndices = new Set();
+    for (const compId of item.buildsFrom) {
+      const idx = hero.items.findIndex((ownedId, i) => ownedId === compId && !usedIndices.has(i));
+      if (idx !== -1) {
+        usedIndices.add(idx);
+        discount += ITEM_MAP[compId].cost;
+      }
+    }
+    return Math.max(0, item.cost - discount);
+  }
+
+  function canPurchaseItem(hero, itemId) {
+    const item = ITEM_MAP[itemId];
+    if (!item) return { ok: false, reason: 'INVALID', cost: 0 };
+
+    if (item.tier === 2 && hero.items.includes(itemId)) {
+      return { ok: false, reason: 'DIMILIKI', cost: item.cost };
+    }
+
+    const effectiveCost = getEffectiveItemCost(hero, itemId);
+    const matchingComponents = item.buildsFrom.filter(compId => hero.items.includes(compId));
+    const slotsFreed = matchingComponents.length;
+
+    if (hero.items.length - slotsFreed >= 6) {
+      return { ok: false, reason: 'SLOT PENUH', cost: effectiveCost };
+    }
+
+    if (hero.gold < effectiveCost) {
+      return { ok: false, reason: 'GOLD KURANG', cost: effectiveCost };
+    }
+
+    return {
+      ok: true,
+      reason: slotsFreed > 0 ? 'UPGRADE' : 'BELI',
+      cost: effectiveCost,
+      isUpgrade: slotsFreed > 0
+    };
+  }
+
+  function purchaseItemForHero(hero, itemId, silent = false) {
+    const check = canPurchaseItem(hero, itemId);
+    if (!check.ok) return false;
+
+    const item = ITEM_MAP[itemId];
+    const prevMaxHp = hero.maxHp;
+
+    let insertIdx = -1;
+    for (const compId of item.buildsFrom) {
+      const idx = hero.items.indexOf(compId);
+      if (idx !== -1) {
+        if (insertIdx === -1) insertIdx = idx;
+        hero.items.splice(idx, 1);
+      }
+    }
+
+    hero.gold -= check.cost;
+    if (insertIdx !== -1 && insertIdx <= hero.items.length) {
+      hero.items.splice(insertIdx, 0, itemId);
+    } else {
+      hero.items.push(itemId);
+    }
+
+    recalcHeroStats(hero);
+    const hpGain = Math.max(0, hero.maxHp - prevMaxHp);
+    if (hpGain > 0 && hero.alive) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + hpGain);
+    }
+
+    if (!silent && hero.isPlayer) {
+      sfx.buyItem();
+      spawnParticles(hero.x, hero.y, item.accent, 14, 95, 4);
+      spawnFloatingText(hero.x, hero.y - 26, `${check.isUpgrade ? 'UPGRADE' : 'BELI'}: ${item.shortName}!`, '#ffd54f', 12);
+    }
+    return true;
+  }
+
+  function sellHeroItemSlot(hero, slotIndex) {
+    if (slotIndex < 0 || slotIndex >= hero.items.length) return false;
+    const itemId = hero.items[slotIndex];
+    const item = ITEM_MAP[itemId];
+    if (!item) return false;
+
+    const refund = Math.round(item.cost * GOLD_CONFIG.sellRefundRatio);
+    hero.items.splice(slotIndex, 1);
+    hero.gold += refund;
+    recalcHeroStats(hero);
+    if (hero.hp > hero.maxHp) hero.hp = hero.maxHp;
+
+    if (hero.isPlayer) {
+      sfx.sellItem();
+      spawnFloatingText(hero.x, hero.y - 24, `JUAL +${refund}G`, '#fff59d', 12);
+    }
+    return true;
+  }
+
+  function getNextRecommendedItem(hero) {
+    const preset = BUILD_PRESETS[hero.buildPreset] || BUILD_PRESETS.burst;
+    for (const targetId of preset.order) {
+      const item = ITEM_MAP[targetId];
+      if (!item) continue;
+      if (item.tier === 2 && hero.items.includes(targetId)) continue;
+      if (item.tier === 1) {
+        const upgradedOwned = ITEM_CATALOG.some(
+          t2 => t2.tier === 2 && t2.buildsFrom.includes(targetId) && hero.items.includes(t2.id)
+        );
+        if (upgradedOwned || hero.items.includes(targetId)) continue;
+      }
+      const check = canPurchaseItem(hero, targetId);
+      if (check.reason === 'SLOT PENUH' || check.reason === 'DIMILIKI') continue;
+      return {
+        item,
+        cost: check.cost,
+        affordable: check.ok,
+        isUpgrade: check.isUpgrade
+      };
+    }
+    return null;
+  }
+
+  function recalcHeroStats(hero) {
+    let bonusAtk = 0;
+    let bonusSkillDmg = 0;
+    let bonusMaxHp = 0;
+    let hpRegen = 0;
+    let bonusSpeed = 0;
+    let cdr = 0;
+    let atkSpeed = 0;
+    let omnivamp = 0;
+    let dmgReduction = 0;
+    let turretBonus = 0;
+    let caramelCrit = false;
+    let chilledBoba = false;
+    let sugarRush = false;
+
+    for (const itemId of hero.items) {
+      const it = ITEM_MAP[itemId];
+      if (!it || !it.stats) continue;
+      const st = it.stats;
+      if (st.atk) bonusAtk += st.atk;
+      if (st.skillDmg) bonusSkillDmg += st.skillDmg;
+      if (st.maxHp) bonusMaxHp += st.maxHp;
+      if (st.hpRegen) hpRegen += st.hpRegen;
+      if (st.speed) bonusSpeed += st.speed;
+      if (st.cdr) cdr += st.cdr;
+      if (st.atkSpeed) atkSpeed += st.atkSpeed;
+      if (st.omnivamp) omnivamp += st.omnivamp;
+      if (st.dmgReduction) dmgReduction += st.dmgReduction;
+      if (st.turretBonus) turretBonus += st.turretBonus;
+      if (st.caramelCrit) caramelCrit = true;
+      if (st.chilledBoba) chilledBoba = true;
+      if (st.sugarRush) sugarRush = true;
+    }
+
+    cdr = Math.min(0.4, cdr);
+    dmgReduction = Math.min(0.35, dmgReduction);
+
+    const lv = Math.max(1, hero.level || 1);
+    const lvSteps = lv - 1;
+    const levelHpBonus = lvSteps * LEVEL_CONFIG.hpGainPerLevel;
+    const levelAtkBonus = lvSteps * LEVEL_CONFIG.atkGainPerLevel;
+    const levelSkillBonus = lvSteps * LEVEL_CONFIG.skillGainPerLevel;
+
+    hero.maxHp = hero.baseMaxHp + levelHpBonus + bonusMaxHp;
+    hero.speed = hero.baseSpeed + bonusSpeed;
+    hero.bonusAtk = levelAtkBonus + bonusAtk;
+    hero.bonusSkillDmg = levelSkillBonus + bonusSkillDmg;
+    hero.hpRegen = hpRegen;
+    hero.cdr = cdr;
+    hero.atkSpeedBonus = atkSpeed;
+    hero.omnivamp = omnivamp;
+    hero.dmgReduction = dmgReduction;
+    hero.turretBonus = turretBonus;
+    hero.caramelCrit = caramelCrit;
+    hero.chilledBoba = chilledBoba;
+    hero.sugarRush = sugarRush;
+
+    hero.atkMaxCd = Math.max(0.24, hero.baseAtkCd / (1 + atkSpeed));
+    hero.s1MaxCd = Math.max(2.0, hero.baseS1Cd * (1 - cdr));
+    hero.s2MaxCd = Math.max(3.5, hero.baseS2Cd * (1 - cdr));
+    hero.ultMaxCd = Math.max(12.0, (hero.baseUltCd || ULT_CONFIG.baseCooldown) * (1 - cdr));
+    hero.ultUnlocked = (hero.level || 1) >= ULT_CONFIG.unlockLevel;
+  }
+
+  function grantGold(hero, amount, showText = false, labelSuffix = '') {
+    if (!hero || amount <= 0) return;
+    hero.gold += amount;
+    if (showText && hero.isPlayer) {
+      sfx.coin();
+      spawnFloatingText(
+        hero.x,
+        hero.y - 28,
+        `+${amount}G${labelSuffix ? ' ' + labelSuffix : ''}`,
+        '#ffd54f',
+        12.5
+      );
+    }
+  }
+
+  function levelUpHero(hero) {
+    if (!hero || hero.level >= LEVEL_CONFIG.maxLevel) return;
+    hero.level += 1;
+    const prevMaxHp = hero.maxHp;
+    recalcHeroStats(hero);
+    const hpDelta = Math.max(LEVEL_CONFIG.hpGainPerLevel, hero.maxHp - prevMaxHp);
+    if (hero.alive) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + hpDelta);
+    }
+    if (hero.alive) {
+      spawnParticles(hero.x, hero.y, '#ffd54f', 14, 95, 4);
+      spawnFloatingText(hero.x, hero.y - 34, `LEVEL ${hero.level}!`, '#fff59d', 13.5);
+    }
+    if (hero.isPlayer) {
+      sfx.coin();
+    }
+  }
+
+  function grantXp(hero, amount) {
+    if (!hero || amount <= 0 || hero.level >= LEVEL_CONFIG.maxLevel) return;
+    hero.xp += amount;
+    let req = LEVEL_CONFIG.xpToNextLevel(hero.level);
+    while (hero.xp >= req && hero.level < LEVEL_CONFIG.maxLevel) {
+      hero.xp -= req;
+      levelUpHero(hero);
+      req = LEVEL_CONFIG.xpToNextLevel(hero.level);
+    }
+    if (hero.level >= LEVEL_CONFIG.maxLevel) {
+      hero.xp = 0;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // 3. LOBBY ROSTER (TOP: ARCHER 162, MID: MAGE 145, BOT: TANK 74) & WIDENED TOWERS (185/210)
+  // --------------------------------------------------------------------------
+  let appMode = 'lobby'; // 'lobby' | 'playing'
+  let settingsOpen = false;
+  let shopOpen = false;
+  let shopCategory = 'all';
+  let shopSelectedItemId = 'tapioca_pearl';
+  let shopSelectedSlotIdx = -1;
+  let wideZoomPref = false;
+
+  const ROLE_ARCHETYPES = {
+    archer: {
+      role: 'archer',
+      roleLabel: 'ARCHER',
+      attackType: 'ranged',
+      attackRange: 162,
+      baseMaxHp: 168,
+      baseSpeed: 174,
+      baseAtk: 13,
+      atkCd: 0.46
+    },
+    mage: {
+      role: 'mage',
+      roleLabel: 'MAGE',
+      attackType: 'ranged',
+      attackRange: 145,
+      baseMaxHp: 180,
+      baseSpeed: 169,
+      baseAtk: 11.5,
+      atkCd: 0.50
+    },
+    tank_fighter: {
+      role: 'tank_fighter',
+      roleLabel: 'TANK / FIGHTER',
+      attackType: 'melee',
+      attackRange: 74,
+      baseMaxHp: 235,
+      baseSpeed: 164,
+      baseAtk: 13,
+      atkCd: 0.50
+    }
+  };
+
+  const HERO_ROSTER = [
+    {
+      id: 'matcha',
+      name: 'MATCHA',
+      flavor: 'Matcha Boba',
+      role: 'archer',
+      roleLabel: 'ARCHER',
+      attackType: 'ranged',
+      attackRange: 162,
+      tag: 'TOP • ARCHER',
+      desc: 'Hero tipe Archer jarak jauh (162, di bawah jangkauan tower) untuk jalur atas.',
+      fillPrimary: '#7cb342',
+      fillSecondary: '#33691e',
+      defaultLane: 'top',
+      defaultBuild: 'burst'
+    },
+    {
+      id: 'brown_sugar',
+      name: 'BROWN SUGAR',
+      flavor: 'Brown Sugar',
+      role: 'mage',
+      roleLabel: 'MAGE',
+      attackType: 'ranged',
+      attackRange: 145,
+      tag: 'MID • MAGE',
+      desc: 'Hero tipe Mage jarak jauh (145, di bawah jangkauan tower) penguasa jalur tengah.',
+      fillPrimary: '#c68642',
+      fillSecondary: '#6f3e18',
+      defaultLane: 'mid',
+      defaultBuild: 'skill'
+    },
+    {
+      id: 'taro',
+      name: 'TARO',
+      flavor: 'Taro Boba',
+      role: 'tank_fighter',
+      roleLabel: 'TANK / FIGHTER',
+      attackType: 'melee',
+      attackRange: 74,
+      tag: 'BOT • TANK / FIGHTER',
+      desc: 'Hero tipe Tank/Fighter jarak dekat (74) penjaga jalur bawah.',
+      fillPrimary: '#9575cd',
+      fillSecondary: '#4527a0',
+      defaultLane: 'bot',
+      defaultBuild: 'tank'
+    }
+  ];
+
+  const LANE_OPTIONS = [
+    { id: 'top', label: 'TOP', sub: 'Archer 162' },
+    { id: 'mid', label: 'MID', sub: 'Mage 145' },
+    { id: 'bot', label: 'BOT', sub: 'Tank/Fighter' }
+  ];
+
+  const lobbyState = {
+    selectedHeroIdx: 0,
+    selectedLane: 'top',
+    selectedBuild: 'burst',
+    time: 0,
+    pearls: Array.from({ length: 18 }, (_, i) => ({
+      rx: ((i * 73) % 100) / 100,
+      ry: ((i * 41) % 100) / 100,
+      radius: 10 + (i % 4) * 6,
+      speedY: 10 + (i % 5) * 4,
+      phase: i * 0.9,
+      tone: i % 3
+    }))
+  };
+
+  // Expanded 1.8x Land of Dawn Dimensions (Total Span: 3060 x 1380)
+  const ARENA = {
+    straightHalfW: 840,
+    capRadius: 690,
+    laneHalfWidth: 30,
+    baseOffsetX: 1235
+  };
+
+  function clampToArena(x, y, margin = 24) {
     const rMax = ARENA.capRadius - margin;
     const sw = ARENA.straightHalfW;
     if (Math.abs(x) <= sw) {
@@ -283,62 +897,75 @@
 
   const LANE_PATHS = {
     top: [
-      { x: -672, y: 0 },
-      { x: -430, y: -320 },
-      { x: 0, y: -320 },
-      { x: 430, y: -320 },
-      { x: 672, y: 0 }
+      { x: -1205, y: 0 },
+      { x: -1025, y: -315 },
+      { x: -775, y: -575 },
+      { x: 0, y: -575 },
+      { x: 775, y: -575 },
+      { x: 1025, y: -315 },
+      { x: 1205, y: 0 }
     ],
     mid: [
-      { x: -672, y: 0 },
-      { x: -345, y: 0 },
+      { x: -1205, y: 0 },
+      { x: -620, y: 0 },
       { x: 0, y: 0 },
-      { x: 345, y: 0 },
-      { x: 672, y: 0 }
+      { x: 620, y: 0 },
+      { x: 1205, y: 0 }
     ],
     bot: [
-      { x: -672, y: 0 },
-      { x: -430, y: 320 },
-      { x: 0, y: 320 },
-      { x: 430, y: 320 },
-      { x: 672, y: 0 }
+      { x: -1205, y: 0 },
+      { x: -1025, y: 315 },
+      { x: -775, y: 575 },
+      { x: 0, y: 575 },
+      { x: 775, y: 575 },
+      { x: 1025, y: 315 },
+      { x: 1205, y: 0 }
     ]
   };
 
   const BUSH_COORDS = [
-    { x: -500, y: -80 },
-    { x: -200, y: -80 },
-    { x: -200, y: -225 },
-    { x: 200, y: -80 },
-    { x: 200, y: -225 },
-    { x: 500, y: -80 },
-    { x: -500, y: 80 },
-    { x: -200, y: 80 },
-    { x: -200, y: 225 },
-    { x: 200, y: 80 },
-    { x: 200, y: 225 },
-    { x: 500, y: 80 }
+    // Top Jungle & River Side Bushes
+    { x: -920, y: -145 },
+    { x: -560, y: -145 },
+    { x: -220, y: -145 },
+    { x: 220, y: -145 },
+    { x: 560, y: -145 },
+    { x: 920, y: -145 },
+    { x: -420, y: -420 },
+    { x: 0, y: -445 },
+    { x: 420, y: -420 },
+
+    // Bottom Jungle & River Side Bushes
+    { x: -920, y: 145 },
+    { x: -560, y: 145 },
+    { x: -220, y: 145 },
+    { x: 220, y: 145 },
+    { x: 560, y: 145 },
+    { x: 920, y: 145 },
+    { x: -420, y: 420 },
+    { x: 0, y: 445 },
+    { x: 420, y: 420 }
   ];
 
   function createTurrets() {
     return [
       // --- BLUE TEAM (Left) ---
-      { id: 'b_base', team: 'blue', lane: 'base', tier: 3, x: -725, y: 0, hp: 280, maxHp: 280, radius: 34, dangerRadius: 138, prereq: ['b_top_in', 'b_mid_in', 'b_bot_in'], anyPrereq: true },
-      { id: 'b_top_out', team: 'blue', lane: 'top', tier: 1, x: -430, y: -320, hp: 130, maxHp: 130, radius: 22, dangerRadius: 122, prereq: [] },
-      { id: 'b_top_in', team: 'blue', lane: 'top', tier: 2, x: -570, y: -175, hp: 150, maxHp: 150, radius: 23, dangerRadius: 122, prereq: ['b_top_out'] },
-      { id: 'b_mid_out', team: 'blue', lane: 'mid', tier: 1, x: -345, y: 0, hp: 130, maxHp: 130, radius: 22, dangerRadius: 122, prereq: [] },
-      { id: 'b_mid_in', team: 'blue', lane: 'mid', tier: 2, x: -590, y: 0, hp: 150, maxHp: 150, radius: 23, dangerRadius: 122, prereq: ['b_mid_out'] },
-      { id: 'b_bot_out', team: 'blue', lane: 'bot', tier: 1, x: -430, y: 320, hp: 130, maxHp: 130, radius: 22, dangerRadius: 122, prereq: [] },
-      { id: 'b_bot_in', team: 'blue', lane: 'bot', tier: 2, x: -570, y: 175, hp: 150, maxHp: 150, radius: 23, dangerRadius: 122, prereq: ['b_bot_out'] },
+      { id: 'b_base', team: 'blue', lane: 'base', tier: 3, x: -1300, y: 0, hp: 620, maxHp: 620, radius: 40, dangerRadius: 210, prereq: ['b_top_in', 'b_mid_in', 'b_bot_in'], anyPrereq: true },
+      { id: 'b_top_out', team: 'blue', lane: 'top', tier: 1, x: -775, y: -575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'b_top_in', team: 'blue', lane: 'top', tier: 2, x: -1025, y: -315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_top_out'] },
+      { id: 'b_mid_out', team: 'blue', lane: 'mid', tier: 1, x: -620, y: 0, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'b_mid_in', team: 'blue', lane: 'mid', tier: 2, x: -1055, y: 0, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_mid_out'] },
+      { id: 'b_bot_out', team: 'blue', lane: 'bot', tier: 1, x: -775, y: 575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'b_bot_in', team: 'blue', lane: 'bot', tier: 2, x: -1025, y: 315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_bot_out'] },
 
       // --- RED TEAM (Right) ---
-      { id: 'r_base', team: 'red', lane: 'base', tier: 3, x: 725, y: 0, hp: 280, maxHp: 280, radius: 34, dangerRadius: 138, prereq: ['r_top_in', 'r_mid_in', 'r_bot_in'], anyPrereq: true },
-      { id: 'r_top_out', team: 'red', lane: 'top', tier: 1, x: 430, y: -320, hp: 130, maxHp: 130, radius: 22, dangerRadius: 122, prereq: [] },
-      { id: 'r_top_in', team: 'red', lane: 'top', tier: 2, x: 570, y: -175, hp: 150, maxHp: 150, radius: 23, dangerRadius: 122, prereq: ['r_top_out'] },
-      { id: 'r_mid_out', team: 'red', lane: 'mid', tier: 1, x: 345, y: 0, hp: 130, maxHp: 130, radius: 22, dangerRadius: 122, prereq: [] },
-      { id: 'r_mid_in', team: 'red', lane: 'mid', tier: 2, x: 590, y: 0, hp: 150, maxHp: 150, radius: 23, dangerRadius: 122, prereq: ['r_mid_out'] },
-      { id: 'r_bot_out', team: 'red', lane: 'bot', tier: 1, x: 430, y: 320, hp: 130, maxHp: 130, radius: 22, dangerRadius: 122, prereq: [] },
-      { id: 'r_bot_in', team: 'red', lane: 'bot', tier: 2, x: 570, y: 175, hp: 150, maxHp: 150, radius: 23, dangerRadius: 122, prereq: ['r_bot_out'] }
+      { id: 'r_base', team: 'red', lane: 'base', tier: 3, x: 1300, y: 0, hp: 620, maxHp: 620, radius: 40, dangerRadius: 210, prereq: ['r_top_in', 'r_mid_in', 'r_bot_in'], anyPrereq: true },
+      { id: 'r_top_out', team: 'red', lane: 'top', tier: 1, x: 775, y: -575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'r_top_in', team: 'red', lane: 'top', tier: 2, x: 1025, y: -315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_top_out'] },
+      { id: 'r_mid_out', team: 'red', lane: 'mid', tier: 1, x: 620, y: 0, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'r_mid_in', team: 'red', lane: 'mid', tier: 2, x: 1055, y: 0, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_mid_out'] },
+      { id: 'r_bot_out', team: 'red', lane: 'bot', tier: 1, x: 775, y: 575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'r_bot_in', team: 'red', lane: 'bot', tier: 2, x: 1025, y: 315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_bot_out'] }
     ].map(t => ({
       ...t,
       alive: true,
@@ -351,287 +978,293 @@
   }
 
   // --------------------------------------------------------------------------
-  // 3. GAME STATE & ENTITIES (3v3 BOBA HEROES + MINION WAVES)
+  // 4. GAME STATE & ENTITIES (3v3 BOBA HEROES + MINION WAVES + GOLD)
   // --------------------------------------------------------------------------
-  const WAVE_INTERVAL = 18.0;
+  const WAVE_INTERVAL = 20.0;
   let state = null;
   let nextMinionUid = 1;
 
+  function makeHeroEntity(cfg) {
+    const arch = ROLE_ARCHETYPES[cfg.role] || ROLE_ARCHETYPES.tank_fighter;
+    const baseSpeed = cfg.speed !== undefined ? cfg.speed : arch.baseSpeed;
+    const baseAtkCd = cfg.atkCd !== undefined ? cfg.atkCd : arch.atkCd;
+    const baseMaxHp = cfg.baseMaxHp !== undefined ? cfg.baseMaxHp : arch.baseMaxHp;
+    const baseAtk = cfg.baseAtk !== undefined ? cfg.baseAtk : arch.baseAtk;
+    const rawAttackRange = cfg.attackRange !== undefined ? cfg.attackRange : arch.attackRange;
+    const attackType = cfg.attackType || arch.attackType;
+    const maxSafeTowerRange = (cfg.team === 'blue' ? 185 : 185) - 18;
+    const attackRange = attackType !== 'melee'
+      ? Math.min(rawAttackRange, maxSafeTowerRange)
+      : rawAttackRange;
+
+    const hero = {
+      id: cfg.id,
+      name: cfg.name,
+      flavor: cfg.flavor,
+      role: cfg.role || arch.role,
+      roleLabel: cfg.roleLabel || arch.roleLabel,
+      attackType,
+      attackRange,
+      team: cfg.team,
+      lane: cfg.lane,
+      isPlayer: Boolean(cfg.isPlayer),
+      x: cfg.x,
+      y: cfg.y,
+      spawnX: cfg.x,
+      spawnY: cfg.y,
+      vx: 0,
+      vy: 0,
+      angle: cfg.angle,
+      radius: cfg.isPlayer ? 17 : 16,
+      baseSpeed,
+      speed: baseSpeed,
+      baseMaxHp,
+      hp: baseMaxHp,
+      maxHp: baseMaxHp,
+      baseAtk,
+      level: LEVEL_CONFIG.startLevel,
+      xp: 0,
+      alive: true,
+      respawnTimer: 0,
+      kills: 0,
+      deaths: 0,
+      streak: 0,
+      gold: GOLD_CONFIG.startingGold,
+      passiveGoldAcc: 0,
+      items: [],
+      buildPreset: cfg.buildPreset || 'burst',
+      botShopTimer: 1.5 + Math.random() * 2.0,
+      basicHitCount: 0,
+      slowTimer: 0,
+      sugarRushTimer: 0,
+      inBush: false,
+      bushId: -1,
+      revealTimer: 0,
+      hitFlash: 0,
+      atkCooldown: 0,
+      baseAtkCd,
+      atkMaxCd: baseAtkCd,
+      atkAnim: 0,
+      s1Cooldown: cfg.s1InitCd || 0,
+      baseS1Cd: cfg.s1Cd,
+      s1MaxCd: cfg.s1Cd,
+      s2Cooldown: cfg.s2InitCd || 0,
+      baseS2Cd: cfg.s2Cd,
+      s2MaxCd: cfg.s2Cd,
+      dashTimer: 0,
+      dashDirX: cfg.team === 'blue' ? 1 : -1,
+      dashDirY: 0,
+      ultUnlocked: false,
+      ultCooldown: 0,
+      baseUltCd: cfg.ultCd || ULT_CONFIG.baseCooldown,
+      ultMaxCd: ULT_CONFIG.baseCooldown,
+      ultActiveTimer: 0,
+      shield: 0,
+      stunTimer: 0,
+      fillPrimary: cfg.fillPrimary,
+      fillSecondary: cfg.fillSecondary,
+      ringColor: cfg.ringColor,
+      waypointIdx: 1,
+      isRecalling: false,
+      // Dynamic item stats
+      bonusAtk: 0,
+      bonusSkillDmg: 0,
+      hpRegen: 0,
+      cdr: 0,
+      atkSpeedBonus: 0,
+      omnivamp: 0,
+      dmgReduction: 0,
+      turretBonus: 0,
+      caramelCrit: false,
+      chilledBoba: false,
+      sugarRush: false
+    };
+    recalcHeroStats(hero);
+    hero.hp = hero.maxHp;
+    return hero;
+  }
+
   function initGame() {
     nextMinionUid = 1;
+    touchState.joyId = null;
+    touchState.joyVecX = 0;
+    touchState.joyVecY = 0;
+    cancelManualSkillAim();
+    shopOpen = false;
+    shopSelectedSlotIdx = -1;
 
     const bushes = BUSH_COORDS.map((b, idx) => ({
       id: idx,
       x: b.x,
       y: b.y,
-      radius: 38,
+      radius: 44,
       opacity: 1.0
     }));
 
     const turrets = createTurrets();
 
-    const heroes = [
-      // Blue Team
-      {
-        id: 'blue_player',
-        name: 'YOU',
-        flavor: 'Brown Sugar',
-        team: 'blue',
-        lane: 'mid',
-        isPlayer: true,
-        x: -672,
-        y: 0,
-        spawnX: -672,
-        spawnY: 0,
-        vx: 0,
-        vy: 0,
-        angle: 0,
-        radius: 17,
-        speed: 175,
-        hp: 100,
-        maxHp: 100,
-        alive: true,
-        respawnTimer: 0,
-        kills: 0,
-        deaths: 0,
-        streak: 0,
-        inBush: false,
-        bushId: -1,
-        revealTimer: 0,
-        hitFlash: 0,
-        atkCooldown: 0,
-        atkMaxCd: 0.45,
-        atkAnim: 0,
-        s1Cooldown: 0,
-        s1MaxCd: 4.0,
-        s2Cooldown: 0,
-        s2MaxCd: 7.0,
-        dashTimer: 0,
-        dashDirX: 1,
-        dashDirY: 0,
-        fillPrimary: '#c68642',
-        fillSecondary: '#6f3e18',
-        ringColor: '#00b4ff',
-        waypointIdx: 1,
-        isRecalling: false
-      },
-      {
-        id: 'blue_ally_u',
-        name: 'MATCHA',
-        flavor: 'Matcha Boba',
-        team: 'blue',
-        lane: 'top',
-        isPlayer: false,
-        x: -672,
-        y: -55,
-        spawnX: -672,
-        spawnY: -55,
-        vx: 0,
-        vy: 0,
-        angle: -0.4,
-        radius: 16,
-        speed: 148,
-        hp: 100,
-        maxHp: 100,
-        alive: true,
-        respawnTimer: 0,
-        kills: 0,
-        deaths: 0,
-        streak: 0,
-        inBush: false,
-        bushId: -1,
-        revealTimer: 0,
-        hitFlash: 0,
-        atkCooldown: 0,
-        atkMaxCd: 0.55,
-        atkAnim: 0,
-        s1Cooldown: 1.5,
-        s1MaxCd: 4.5,
-        s2Cooldown: 2.0,
-        s2MaxCd: 7.5,
-        dashTimer: 0,
-        dashDirX: 1,
-        dashDirY: 0,
-        fillPrimary: '#7cb342',
-        fillSecondary: '#33691e',
-        ringColor: '#29b6f6',
-        waypointIdx: 1,
-        isRecalling: false
-      },
-      {
-        id: 'blue_ally_d',
-        name: 'TARO',
-        flavor: 'Taro Boba',
-        team: 'blue',
-        lane: 'bot',
-        isPlayer: false,
-        x: -672,
-        y: 55,
-        spawnX: -672,
-        spawnY: 55,
-        vx: 0,
-        vy: 0,
-        angle: 0.4,
-        radius: 16,
-        speed: 148,
-        hp: 100,
-        maxHp: 100,
-        alive: true,
-        respawnTimer: 0,
-        kills: 0,
-        deaths: 0,
-        streak: 0,
-        inBush: false,
-        bushId: -1,
-        revealTimer: 0,
-        hitFlash: 0,
-        atkCooldown: 0,
-        atkMaxCd: 0.55,
-        atkAnim: 0,
-        s1Cooldown: 1.5,
-        s1MaxCd: 4.5,
-        s2Cooldown: 2.0,
-        s2MaxCd: 7.5,
-        dashTimer: 0,
-        dashDirX: 1,
-        dashDirY: 0,
-        fillPrimary: '#9575cd',
-        fillSecondary: '#4527a0',
-        ringColor: '#29b6f6',
-        waypointIdx: 1,
-        isRecalling: false
-      },
+    const chosenHero = HERO_ROSTER[lobbyState.selectedHeroIdx] || HERO_ROSTER[0];
+    const chosenLane = lobbyState.selectedLane || chosenHero.defaultLane || 'top';
+    const chosenBuild = lobbyState.selectedBuild || chosenHero.defaultBuild || 'burst';
+    const remainingHeroes = HERO_ROSTER.filter((_, idx) => idx !== lobbyState.selectedHeroIdx);
+    const remainingLanes = ['top', 'mid', 'bot'].filter(l => l !== chosenLane);
 
-      // Red Team
-      {
-        id: 'red_mid',
-        name: 'RUBY',
-        flavor: 'Strawberry Boba',
-        team: 'red',
-        lane: 'mid',
-        isPlayer: false,
-        x: 672,
-        y: 0,
-        spawnX: 672,
-        spawnY: 0,
-        vx: 0,
-        vy: 0,
-        angle: Math.PI,
-        radius: 17,
-        speed: 152,
-        hp: 100,
-        maxHp: 100,
-        alive: true,
-        respawnTimer: 0,
-        kills: 0,
-        deaths: 0,
-        streak: 0,
-        inBush: false,
-        bushId: -1,
-        revealTimer: 0,
-        hitFlash: 0,
-        atkCooldown: 0,
-        atkMaxCd: 0.52,
-        atkAnim: 0,
-        s1Cooldown: 1.2,
-        s1MaxCd: 4.5,
-        s2Cooldown: 2.0,
-        s2MaxCd: 7.5,
-        dashTimer: 0,
-        dashDirX: -1,
-        dashDirY: 0,
-        fillPrimary: '#ef5350',
-        fillSecondary: '#8e0000',
-        ringColor: '#ff3d3d',
-        waypointIdx: 1,
-        isRecalling: false
+    // Match remaining ally bots to their matching lane-role heroes first
+    const allyAssignments = [];
+    const usedHeroIds = new Set();
+    for (const laneName of remainingLanes) {
+      const matchingHero = remainingHeroes.find(
+        h => !usedHeroIds.has(h.id) && h.defaultLane === laneName
+      ) || remainingHeroes.find(h => !usedHeroIds.has(h.id));
+      usedHeroIds.add(matchingHero.id);
+      allyAssignments.push({ lane: laneName, heroCfg: matchingHero });
+    }
+
+    const spawnByLane = {
+      top: { x: -1205, y: -72, angle: -0.35 },
+      mid: { x: -1205, y: 0, angle: 0 },
+      bot: { x: -1205, y: 72, angle: 0.35 }
+    };
+
+    const playerSpawn = spawnByLane[chosenLane];
+    const ally1 = allyAssignments[0];
+    const ally2 = allyAssignments[1];
+    const ally1Spawn = spawnByLane[ally1.lane];
+    const ally2Spawn = spawnByLane[ally2.lane];
+
+    // Mirror each Blue Team lane's hero archetype, attack range, and stats onto Red Team for fair 1v1 lanes
+    const blueLaneSetup = {
+      [chosenLane]: {
+        role: chosenHero.role,
+        roleLabel: chosenHero.roleLabel,
+        attackType: chosenHero.attackType,
+        attackRange: chosenHero.attackRange,
+        buildPreset: chosenBuild
       },
-      {
-        id: 'red_top',
-        name: 'THAI',
-        flavor: 'Thai Tea Boba',
-        team: 'red',
-        lane: 'top',
-        isPlayer: false,
-        x: 672,
-        y: -55,
-        spawnX: 672,
-        spawnY: -55,
-        vx: 0,
-        vy: 0,
-        angle: Math.PI,
-        radius: 16,
-        speed: 148,
-        hp: 100,
-        maxHp: 100,
-        alive: true,
-        respawnTimer: 0,
-        kills: 0,
-        deaths: 0,
-        streak: 0,
-        inBush: false,
-        bushId: -1,
-        revealTimer: 0,
-        hitFlash: 0,
-        atkCooldown: 0,
-        atkMaxCd: 0.55,
-        atkAnim: 0,
-        s1Cooldown: 1.8,
-        s1MaxCd: 4.5,
-        s2Cooldown: 2.0,
-        s2MaxCd: 7.5,
-        dashTimer: 0,
-        dashDirX: -1,
-        dashDirY: 0,
-        fillPrimary: '#ff7043',
-        fillSecondary: '#bf360c',
-        ringColor: '#ff3d3d',
-        waypointIdx: 1,
-        isRecalling: false
+      [ally1.lane]: {
+        role: ally1.heroCfg.role,
+        roleLabel: ally1.heroCfg.roleLabel,
+        attackType: ally1.heroCfg.attackType,
+        attackRange: ally1.heroCfg.attackRange,
+        buildPreset: ally1.heroCfg.defaultBuild
       },
-      {
-        id: 'red_bot',
-        name: 'LYCHEE',
-        flavor: 'Lychee Rose Boba',
-        team: 'red',
-        lane: 'bot',
-        isPlayer: false,
-        x: 672,
-        y: 55,
-        spawnX: 672,
-        spawnY: 55,
-        vx: 0,
-        vy: 0,
-        angle: Math.PI,
-        radius: 16,
-        speed: 148,
-        hp: 100,
-        maxHp: 100,
-        alive: true,
-        respawnTimer: 0,
-        kills: 0,
-        deaths: 0,
-        streak: 0,
-        inBush: false,
-        bushId: -1,
-        revealTimer: 0,
-        hitFlash: 0,
-        atkCooldown: 0,
-        atkMaxCd: 0.55,
-        atkAnim: 0,
-        s1Cooldown: 1.8,
-        s1MaxCd: 4.5,
-        s2Cooldown: 2.0,
-        s2MaxCd: 7.5,
-        dashTimer: 0,
-        dashDirX: -1,
-        dashDirY: 0,
-        fillPrimary: '#ec407a',
-        fillSecondary: '#880e4f',
-        ringColor: '#ff3d3d',
-        waypointIdx: 1,
-        isRecalling: false
+      [ally2.lane]: {
+        role: ally2.heroCfg.role,
+        roleLabel: ally2.heroCfg.roleLabel,
+        attackType: ally2.heroCfg.attackType,
+        attackRange: ally2.heroCfg.attackRange,
+        buildPreset: ally2.heroCfg.defaultBuild
       }
+    };
+
+    const makeEnemyLaneHero = (id, name, flavor, lane, yPos, s1InitCd, fillPrimary, fillSecondary) => {
+      const mirror = blueLaneSetup[lane];
+      const arch = ROLE_ARCHETYPES[mirror.role] || ROLE_ARCHETYPES.tank_fighter;
+      return makeHeroEntity({
+        id,
+        name,
+        flavor,
+        role: mirror.role,
+        roleLabel: mirror.roleLabel,
+        attackType: mirror.attackType,
+        attackRange: mirror.attackRange,
+        baseMaxHp: arch.baseMaxHp,
+        baseAtk: arch.baseAtk,
+        team: 'red',
+        lane,
+        isPlayer: false,
+        x: 1205,
+        y: yPos,
+        angle: Math.PI,
+        speed: arch.baseSpeed - 18,
+        atkCd: arch.atkCd + 0.08,
+        s1InitCd,
+        s1Cd: 4.5,
+        s2InitCd: 2.0,
+        s2Cd: 7.5,
+        fillPrimary,
+        fillSecondary,
+        ringColor: '#ff3d3d',
+        buildPreset: mirror.buildPreset
+      });
+    };
+
+    const heroes = [
+      makeHeroEntity({
+        id: 'blue_player',
+        name: `YOU (${chosenHero.name})`,
+        flavor: chosenHero.flavor,
+        role: chosenHero.role,
+        roleLabel: chosenHero.roleLabel,
+        attackType: chosenHero.attackType,
+        attackRange: chosenHero.attackRange,
+        team: 'blue',
+        lane: chosenLane,
+        isPlayer: true,
+        x: playerSpawn.x,
+        y: playerSpawn.y,
+        angle: playerSpawn.angle,
+        s1Cd: 4.0,
+        s2Cd: 7.0,
+        fillPrimary: chosenHero.fillPrimary,
+        fillSecondary: chosenHero.fillSecondary,
+        ringColor: '#00b4ff',
+        buildPreset: chosenBuild
+      }),
+      makeHeroEntity({
+        id: 'blue_ally_1',
+        name: ally1.heroCfg.name,
+        flavor: ally1.heroCfg.flavor,
+        role: ally1.heroCfg.role,
+        roleLabel: ally1.heroCfg.roleLabel,
+        attackType: ally1.heroCfg.attackType,
+        attackRange: ally1.heroCfg.attackRange,
+        team: 'blue',
+        lane: ally1.lane,
+        isPlayer: false,
+        x: ally1Spawn.x,
+        y: ally1Spawn.y,
+        angle: ally1Spawn.angle,
+        speed: ROLE_ARCHETYPES[ally1.heroCfg.role].baseSpeed - 18,
+        atkCd: ROLE_ARCHETYPES[ally1.heroCfg.role].atkCd + 0.08,
+        s1InitCd: 1.5,
+        s1Cd: 4.5,
+        s2InitCd: 2.0,
+        s2Cd: 7.5,
+        fillPrimary: ally1.heroCfg.fillPrimary,
+        fillSecondary: ally1.heroCfg.fillSecondary,
+        ringColor: '#29b6f6',
+        buildPreset: ally1.heroCfg.defaultBuild
+      }),
+      makeHeroEntity({
+        id: 'blue_ally_2',
+        name: ally2.heroCfg.name,
+        flavor: ally2.heroCfg.flavor,
+        role: ally2.heroCfg.role,
+        roleLabel: ally2.heroCfg.roleLabel,
+        attackType: ally2.heroCfg.attackType,
+        attackRange: ally2.heroCfg.attackRange,
+        team: 'blue',
+        lane: ally2.lane,
+        isPlayer: false,
+        x: ally2Spawn.x,
+        y: ally2Spawn.y,
+        angle: ally2Spawn.angle,
+        speed: ROLE_ARCHETYPES[ally2.heroCfg.role].baseSpeed - 18,
+        atkCd: ROLE_ARCHETYPES[ally2.heroCfg.role].atkCd + 0.08,
+        s1InitCd: 1.5,
+        s1Cd: 4.5,
+        s2InitCd: 2.0,
+        s2Cd: 7.5,
+        fillPrimary: ally2.heroCfg.fillPrimary,
+        fillSecondary: ally2.heroCfg.fillSecondary,
+        ringColor: '#29b6f6',
+        buildPreset: ally2.heroCfg.defaultBuild
+      }),
+      // Red Team mirrors Blue Team's hero role, attack range, and base stats on every lane
+      makeEnemyLaneHero('red_top', 'THAI', 'Thai Tea Boba', 'top', -72, 1.5, '#ff7043', '#bf360c'),
+      makeEnemyLaneHero('red_mid', 'RUBY', 'Strawberry Boba', 'mid', 0, 1.5, '#ef5350', '#8e0000'),
+      makeEnemyLaneHero('red_bot', 'LYCHEE', 'Lychee Rose Boba', 'bot', 72, 1.5, '#ec407a', '#880e4f')
     ];
 
     state = {
@@ -644,10 +1277,10 @@
       waveNumber: 0,
       waveTimer: 2.2,
       camera: {
-        x: -672,
-        y: 0,
-        zoom: 1.0,
-        wideZoom: false,
+        x: playerSpawn.x,
+        y: playerSpawn.y,
+        zoom: wideZoomPref ? 0.60 : 0.86,
+        wideZoom: wideZoomPref,
         shake: 0
       },
       bushes,
@@ -656,10 +1289,11 @@
       minions: [],
       projectiles: [],
       particles: [],
+      ultZones: [],
       floatingTexts: [],
       announcer: {
         title: 'WELCOME TO BOBA LEGEND',
-        subtitle: '3v3 ARENA • MINION WAVES ACTIVE!',
+        subtitle: `${chosenHero.name} (${chosenHero.roleLabel}) • ${chosenLane.toUpperCase()} • RANGE ${chosenHero.attackRange}`,
         color: '#ffd54f',
         timer: 3.0,
         maxTimer: 3.0
@@ -672,10 +1306,16 @@
     const lanes = ['top', 'mid', 'bot'];
     const teams = ['blue', 'red'];
 
+    const waveScale = Math.max(0, state.waveNumber - 1);
+    const meleeHp = Math.round(108 + waveScale * 14);
+    const meleeDmg = Math.round(6 + waveScale * 1.1);
+    const rangedHp = Math.round(80 + waveScale * 11);
+    const rangedDmg = Math.round(7.5 + waveScale * 1.3);
+
     const waveTemplate = [
-      { role: 'melee', radius: 10, hp: 56, speed: 112, damage: 7, range: 24, atkCd: 0.95 },
-      { role: 'melee', radius: 10, hp: 56, speed: 112, damage: 7, range: 24, atkCd: 0.95 },
-      { role: 'ranged', radius: 8.5, hp: 40, speed: 112, damage: 9, range: 108, atkCd: 1.15 }
+      { role: 'melee', radius: 10, hp: meleeHp, speed: 120, damage: meleeDmg, range: 26, atkCd: 1.05 },
+      { role: 'melee', radius: 10, hp: meleeHp, speed: 120, damage: meleeDmg, range: 26, atkCd: 1.05 },
+      { role: 'ranged', radius: 8.5, hp: rangedHp, speed: 120, damage: rangedDmg, range: 124, atkCd: 1.22 }
     ];
 
     for (const team of teams) {
@@ -688,8 +1328,8 @@
         const dirAngle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
 
         waveTemplate.forEach((tpl, idx) => {
-          const backOffset = idx * 24;
-          const sideJitter = (idx % 2 === 0 ? -1 : 1) * 4;
+          const backOffset = idx * 26;
+          const sideJitter = (idx % 2 === 0 ? -1 : 1) * 5;
           const sx = p0.x - Math.cos(dirAngle) * backOffset - Math.sin(dirAngle) * sideJitter;
           const sy = p0.y - Math.sin(dirAngle) * backOffset + Math.cos(dirAngle) * sideJitter;
 
@@ -721,7 +1361,7 @@
     }
 
     if (state.waveNumber === 1) {
-      triggerAnnouncer('MINIONS DEPLOYED!', 'PUSH WITH BOBA PEARL WAVES', '#80cbc4', 2.2);
+      triggerAnnouncer('MINIONS DEPLOYED!', 'LAST-HIT MINIONS FOR EXTRA GOLD!', '#80cbc4', 2.2);
     }
   }
 
@@ -741,8 +1381,8 @@
       text,
       color,
       size,
-      life: 0.85,
-      maxLife: 0.85
+      life: 0.88,
+      maxLife: 0.88
     });
   }
 
@@ -764,7 +1404,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // 4. TURRET & VISION HELPERS
+  // 5. TURRET & VISION HELPERS
   // --------------------------------------------------------------------------
   function isTurretVulnerable(turret) {
     if (!turret.alive) return false;
@@ -783,11 +1423,11 @@
     for (const ally of state.heroes) {
       if (!ally.alive || ally.team !== observerTeam) continue;
       if (ally.inBush && ally.bushId === hero.bushId) return true;
-      if (Math.hypot(ally.x - hero.x, ally.y - hero.y) < 52) return true;
+      if (Math.hypot(ally.x - hero.x, ally.y - hero.y) < 62) return true;
     }
     for (const m of state.minions) {
       if (!m.alive || m.team !== observerTeam) continue;
-      if (Math.hypot(m.x - hero.x, m.y - hero.y) < 48) return true;
+      if (Math.hypot(m.x - hero.x, m.y - hero.y) < 56) return true;
     }
     return false;
   }
@@ -799,7 +1439,7 @@
       if (!t.alive || t.team !== victim.team) continue;
       const distAttacker = Math.hypot(attacker.x - t.x, attacker.y - t.y);
       const distVictim = Math.hypot(victim.x - t.x, victim.y - t.y);
-      if (distAttacker <= t.dangerRadius && distVictim <= t.dangerRadius + 30) {
+      if (distAttacker <= t.dangerRadius && distVictim <= t.dangerRadius + 36) {
         t.aggroHero = attacker;
         t.aggroTimer = 2.5;
       }
@@ -807,18 +1447,121 @@
   }
 
   // --------------------------------------------------------------------------
-  // 5. COMBAT ACTIONS (Basic Attack, Skill 1 Boba Shot, Skill 2 Straw Dash)
+  // 6. COMBAT ACTIONS (Role-Based Basic Attack Range + Manual Boba Shot + Straw Dash)
   // --------------------------------------------------------------------------
+  function triggerHeroOnHitPassives(attacker, damageDealt) {
+    if (!attacker || !attacker.alive) return;
+    if (attacker.omnivamp > 0 && damageDealt > 0 && attacker.hp < attacker.maxHp) {
+      const healAmt = damageDealt * attacker.omnivamp;
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + healAmt);
+      if (attacker.isPlayer && healAmt >= 1.5) {
+        spawnParticles(attacker.x, attacker.y, '#69f0ae', 3, 45, 2.5);
+      }
+    }
+    if (attacker.sugarRush) {
+      attacker.sugarRushTimer = 1.6;
+    }
+  }
+
+  function findBestBasicTargetInRange(hero) {
+    const maxRange = hero.attackRange;
+    let bestTarget = null;
+    let bestDist = Infinity;
+
+    for (const enemy of state.heroes) {
+      if (!enemy.alive || enemy.team === hero.team) continue;
+      if (!isHeroVisibleToTeam(enemy, hero.team)) continue;
+      const d = Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
+      if (d <= maxRange + enemy.radius && d < bestDist) {
+        bestDist = d;
+        bestTarget = enemy;
+      }
+    }
+    if (bestTarget) return bestTarget;
+
+    for (const m of state.minions) {
+      if (!m.alive || m.team === hero.team) continue;
+      const d = Math.hypot(m.x - hero.x, m.y - hero.y);
+      if (d <= maxRange + m.radius && d < bestDist) {
+        bestDist = d;
+        bestTarget = m;
+      }
+    }
+    if (bestTarget) return bestTarget;
+
+    for (const t of state.turrets) {
+      if (!t.alive || t.team === hero.team) continue;
+      const d = Math.hypot(t.x - hero.x, t.y - hero.y);
+      if (d <= maxRange + t.radius && d < bestDist) {
+        bestDist = d;
+        bestTarget = t;
+      }
+    }
+    return bestTarget;
+  }
+
   function performBasicAttack(hero) {
     if (!hero.alive || hero.atkCooldown > 0) return;
     hero.atkCooldown = hero.atkMaxCd;
     hero.atkAnim = 0.2;
     hero.revealTimer = 1.4;
+    hero.basicHitCount = (hero.basicHitCount || 0) + 1;
+
+    const isCrit = hero.caramelCrit && (hero.basicHitCount % 3 === 0);
+    const baseDmg = (hero.baseAtk || 14) + (hero.bonusAtk || 0);
+    const damage = isCrit ? Math.round(baseDmg * 1.5) : baseDmg;
+
+    if (hero.attackType === 'ranged') {
+      if (hero.stunTimer > 0) {
+        hero.vx = 0;
+        hero.vy = 0;
+      } else if (hero.isPlayer) {
+        if (hero.role === 'archer') sfx.archerShot();
+        else sfx.mageShot();
+      }
+
+      let aimAngle = hero.angle;
+      const autoTarget = findBestBasicTargetInRange(hero);
+      if (autoTarget) {
+        aimAngle = Math.atan2(autoTarget.y - hero.y, autoTarget.x - hero.x);
+        hero.angle = aimAngle;
+      }
+
+      const isArcher = hero.role === 'archer';
+      const projSpeed = isArcher ? 620 : 520;
+      const travelDist = Math.max(95, hero.attackRange - hero.radius * 0.4);
+      const projLife = travelDist / projSpeed;
+
+      state.projectiles.push({
+        kind: 'basic_shot',
+        subRole: hero.role,
+        team: hero.team,
+        owner: hero,
+        x: hero.x + Math.cos(aimAngle) * (hero.radius + 6),
+        y: hero.y + Math.sin(aimAngle) * (hero.radius + 6),
+        vx: Math.cos(aimAngle) * projSpeed,
+        vy: Math.sin(aimAngle) * projSpeed,
+        radius: isArcher ? 5.5 : 6.5,
+        damage,
+        isCrit,
+        turretBonus: hero.turretBonus || 0,
+        life: projLife
+      });
+
+      spawnParticles(
+        hero.x + Math.cos(aimAngle) * (hero.radius + 8),
+        hero.y + Math.sin(aimAngle) * (hero.radius + 8),
+        isArcher ? '#aed581' : '#ffd54f',
+        4,
+        60,
+        2.5
+      );
+      return;
+    }
 
     if (hero.isPlayer) sfx.slash();
 
-    const reach = 58;
-    const damage = 14;
+    const reach = hero.attackRange;
     let hitAny = false;
 
     for (const target of state.heroes) {
@@ -829,8 +1572,8 @@
       if (dist <= reach + target.radius) {
         const angToTarget = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(angToTarget - hero.angle));
-        if (diff <= 1.35 || dist < 34) {
-          applyDamageToHero(target, damage, hero);
+        if (diff <= 1.35 || dist < 40) {
+          applyDamageToHero(target, damage, hero, isCrit);
           hitAny = true;
         }
       }
@@ -844,7 +1587,7 @@
       if (dist <= reach + m.radius) {
         const angToMinion = Math.atan2(dy, dx);
         const diff = Math.abs(normalizeAngle(angToMinion - hero.angle));
-        if (diff <= 1.4 || dist < 34) {
+        if (diff <= 1.4 || dist < 40) {
           applyDamageToMinion(m, damage + 4, hero);
           hitAny = true;
         }
@@ -855,26 +1598,27 @@
       if (!t.alive || t.team === hero.team) continue;
       const dist = Math.hypot(t.x - hero.x, t.y - hero.y);
       if (dist <= reach + t.radius) {
-        applyDamageToTurret(t, damage, hero);
+        const turretDmg = Math.round(damage * (1 + (hero.turretBonus || 0)));
+        applyDamageToTurret(t, turretDmg, hero);
         hitAny = true;
       }
     }
 
     if (hitAny && hero.isPlayer) {
-      state.camera.shake = Math.max(state.camera.shake, 3);
+      state.camera.shake = Math.max(state.camera.shake, isCrit ? 4.5 : 3);
     }
   }
 
-  function performSkill1BobaShot(hero) {
+  function performSkill1BobaShot(hero, manualAngle = null) {
     if (!hero.alive || hero.s1Cooldown > 0) return;
     hero.s1Cooldown = hero.s1MaxCd;
     hero.revealTimer = 1.6;
 
     if (hero.isPlayer) sfx.bobaShot();
 
-    let aimAngle = hero.angle;
-    if (hero.isPlayer && Math.hypot(hero.vx, hero.vy) < 10) {
-      let bestDist = 295;
+    let aimAngle = manualAngle !== null ? manualAngle : hero.angle;
+    if (manualAngle === null && hero.isPlayer && Math.hypot(hero.vx, hero.vy) < 10) {
+      let bestDist = 360;
       let foundHero = false;
       for (const enemy of state.heroes) {
         if (!enemy.alive || enemy.team === hero.team) continue;
@@ -887,7 +1631,7 @@
         }
       }
       if (!foundHero) {
-        bestDist = 260;
+        bestDist = 320;
         for (const m of state.minions) {
           if (!m.alive || m.team === hero.team) continue;
           const d = Math.hypot(m.x - hero.x, m.y - hero.y);
@@ -897,10 +1641,11 @@
           }
         }
       }
-      hero.angle = aimAngle;
     }
+    hero.angle = aimAngle;
 
-    const speed = 460;
+    const speed = 510;
+    const skillDamage = 28 + (hero.bonusSkillDmg || 0);
     state.projectiles.push({
       kind: 'boba_shot',
       team: hero.team,
@@ -910,24 +1655,30 @@
       vx: Math.cos(aimAngle) * speed,
       vy: Math.sin(aimAngle) * speed,
       radius: 8,
-      damage: 28,
-      life: 0.72
+      damage: skillDamage,
+      chilled: Boolean(hero.chilledBoba),
+      turretBonus: hero.turretBonus || 0,
+      life: 0.88
     });
 
     spawnParticles(
       hero.x + Math.cos(aimAngle) * 18,
       hero.y + Math.sin(aimAngle) * 18,
-      hero.team === 'blue' ? '#4fc3f7' : '#ff8a80',
+      hero.chilledBoba ? '#80deea' : (hero.team === 'blue' ? '#4fc3f7' : '#ff8a80'),
       6,
       70,
       3.5
     );
   }
 
-  function performSkill2StrawDash(hero) {
-    if (!hero.alive || hero.s2Cooldown > 0) return;
+  function performSkill2StrawDash(hero, manualAngle = null) {
+    if (!hero.alive || hero.stunTimer > 0 || hero.s2Cooldown > 0) return;
     hero.s2Cooldown = hero.s2MaxCd;
-    hero.dashTimer = 0.22;
+    hero.dashTimer = 0.24;
+
+    if (manualAngle !== null) {
+      hero.angle = manualAngle;
+    }
     hero.dashDirX = Math.cos(hero.angle);
     hero.dashDirY = Math.sin(hero.angle);
 
@@ -936,18 +1687,144 @@
     spawnFloatingText(hero.x, hero.y - 22, 'STRAW DASH!', '#fff59d', 12);
   }
 
-  function applyDamageToHero(target, amount, attacker) {
+  function performSkill3Ultimate(hero, manualAngle = null) {
+    if (!hero || !hero.alive || hero.stunTimer > 0) return false;
+    if ((hero.level || 1) < ULT_CONFIG.unlockLevel) {
+      if (hero.isPlayer) {
+        spawnFloatingText(hero.x, hero.y - 28, `ULT LV.${ULT_CONFIG.unlockLevel}!`, '#ff8a80', 12.5);
+      }
+      return false;
+    }
+    if (hero.ultCooldown > 0) return false;
+
+    hero.ultCooldown = hero.ultMaxCd;
+    hero.ultActiveTimer = 2.4;
+    hero.revealTimer = 1.8;
+
+    let aimAngle = manualAngle !== null ? manualAngle : hero.angle;
+    if (manualAngle === null && hero.isPlayer && Math.hypot(hero.vx, hero.vy) < 10) {
+      let bestDist = ULT_CONFIG.range + 70;
+      for (const enemy of state.heroes) {
+        if (!enemy.alive || enemy.team === hero.team) continue;
+        if (!isHeroVisibleToTeam(enemy, hero.team)) continue;
+        const d = Math.hypot(enemy.x - hero.x, enemy.y - hero.y);
+        if (d < bestDist) {
+          bestDist = d;
+          aimAngle = Math.atan2(enemy.y - hero.y, enemy.x - hero.x);
+        }
+      }
+    }
+    hero.angle = aimAngle;
+
+    const rawCastDist = Math.hypot(
+      (skillAimState.currX || 0) - (skillAimState.originX || 0),
+      (skillAimState.currY || 0) - (skillAimState.originY || 0)
+    );
+    const castDist = manualAngle !== null
+      ? Math.min(ULT_CONFIG.range, Math.max(95, (rawCastDist / (uiLayout.joyRadius * 1.4)) * ULT_CONFIG.range))
+      : Math.min(ULT_CONFIG.range, 165);
+
+    const rawImpactX = hero.x + Math.cos(aimAngle) * castDist;
+    const rawImpactY = hero.y + Math.sin(aimAngle) * castDist;
+    const clampedImpact = clampToArena(rawImpactX, rawImpactY, 24);
+    const ix = clampedImpact.x;
+    const iy = clampedImpact.y;
+
+    const shieldGain = Math.round(ULT_CONFIG.shieldAmount + (hero.bonusSkillDmg || 0) * 0.65);
+    hero.shield = Math.max(hero.shield || 0, shieldGain);
+
+    const ultDmg = Math.round(
+      ULT_CONFIG.baseDamage +
+      (hero.bonusSkillDmg || 0) * ULT_CONFIG.skillScale +
+      ((hero.baseAtk || 13) + (hero.bonusAtk || 0)) * ULT_CONFIG.atkScale
+    );
+
+    if (hero.isPlayer) {
+      sfx.ultimate();
+      state.camera.shake = Math.max(state.camera.shake, 7.5);
+    }
+
+    state.ultZones.push({
+      x: ix,
+      y: iy,
+      radius: ULT_CONFIG.radius,
+      team: hero.team,
+      color: hero.fillPrimary || '#ffd54f',
+      life: 0.65,
+      maxLife: 0.65
+    });
+
+    spawnParticles(hero.x, hero.y, '#ffd54f', 12, 110, 4);
+    spawnParticles(ix, iy, hero.fillPrimary || '#ffd54f', 22, 165, 5.5);
+    spawnFloatingText(hero.x, hero.y - 32, 'BOBA SUPERNOVA!', '#ffd54f', 14);
+
+    for (const enemy of state.heroes) {
+      if (!enemy.alive || enemy.team === hero.team) continue;
+      const d = Math.hypot(enemy.x - ix, enemy.y - iy);
+      if (d <= ULT_CONFIG.radius + enemy.radius) {
+        enemy.stunTimer = Math.max(enemy.stunTimer || 0, ULT_CONFIG.stunDuration);
+        enemy.dashTimer = 0;
+        enemy.vx = 0;
+        enemy.vy = 0;
+        applyDamageToHero(enemy, ultDmg, hero, true, Boolean(hero.chilledBoba));
+        spawnFloatingText(enemy.x, enemy.y - 40, 'STUNNED!', '#ffe082', 11.5);
+      }
+    }
+
+    for (const m of state.minions) {
+      if (!m.alive || m.team === hero.team) continue;
+      const d = Math.hypot(m.x - ix, m.y - iy);
+      if (d <= ULT_CONFIG.radius + m.radius) {
+        applyDamageToMinion(m, Math.round(ultDmg * 0.85), hero);
+      }
+    }
+
+    for (const t of state.turrets) {
+      if (!t.alive || t.team === hero.team) continue;
+      const d = Math.hypot(t.x - ix, t.y - iy);
+      if (d <= ULT_CONFIG.radius + t.radius) {
+        const structDmg = Math.round(ultDmg * 0.55 * (1 + (hero.turretBonus || 0)));
+        applyDamageToTurret(t, structDmg, hero);
+      }
+    }
+
+    return true;
+  }
+
+  function applyDamageToHero(target, amount, attacker, isCrit = false, applyChill = false) {
     if (!target.alive) return;
-    target.hp = Math.max(0, target.hp - amount);
+    let finalDamage = Math.max(1, amount * (1 - (target.dmgReduction || 0)));
+
+    if ((target.shield || 0) > 0) {
+      const absorbed = Math.min(target.shield, finalDamage);
+      target.shield -= absorbed;
+      finalDamage -= absorbed;
+      if (absorbed >= 2) {
+        spawnFloatingText(target.x, target.y - 36, `SHIELD -${Math.round(absorbed)}`, '#80deea', 11);
+      }
+    }
+
+    target.hp = Math.max(0, target.hp - finalDamage);
     target.hitFlash = 0.14;
     target.revealTimer = 1.4;
 
-    if (attacker && attacker.isPlayer !== undefined) {
-      alertTurretsOnHeroAttack({ ...attacker, isHero: true }, { ...target, isHero: true });
+    if (applyChill) {
+      target.slowTimer = 1.6;
     }
 
-    spawnParticles(target.x, target.y, target.team === 'blue' ? '#29b6f6' : '#ff5252', 6, 85, 3);
-    spawnFloatingText(target.x, target.y - 24, `-${Math.round(amount)}`, '#ffeb3b', 13);
+    if (attacker && attacker.isPlayer !== undefined) {
+      alertTurretsOnHeroAttack({ ...attacker, isHero: true }, { ...target, isHero: true });
+      triggerHeroOnHitPassives(attacker, finalDamage);
+    }
+
+    spawnParticles(target.x, target.y, applyChill ? '#80deea' : (target.team === 'blue' ? '#29b6f6' : '#ff5252'), 6, 85, 3);
+    spawnFloatingText(
+      target.x,
+      target.y - 24,
+      isCrit ? `CRIT -${Math.round(finalDamage)}!` : `-${Math.round(finalDamage)}`,
+      isCrit ? '#ff9800' : (applyChill ? '#80deea' : '#ffeb3b'),
+      isCrit ? 14 : 13
+    );
 
     if (target.hp <= 0) {
       handleHeroDeath(target, attacker);
@@ -959,14 +1836,31 @@
     minion.hp = Math.max(0, minion.hp - amount);
     minion.hitFlash = 0.12;
 
+    if (attacker && attacker.isPlayer !== undefined) {
+      triggerHeroOnHitPassives(attacker, amount);
+    }
+
     spawnParticles(minion.x, minion.y, minion.team === 'blue' ? '#81d4fa' : '#ffab91', 4, 65, 2.5);
 
     if (minion.hp <= 0) {
       minion.alive = false;
       spawnParticles(minion.x, minion.y, minion.team === 'blue' ? '#29b6f6' : '#ff5252', 10, 95, 3.5);
-      if (attacker && attacker.isPlayer) {
-        sfx.bobaPop();
-        spawnFloatingText(minion.x, minion.y - 16, '+POP!', '#80deea', 11);
+
+      const isRanged = minion.role === 'ranged';
+      const xpReward = isRanged ? LEVEL_CONFIG.xpPerMinionRanged : LEVEL_CONFIG.xpPerMinionMelee;
+      if (attacker && attacker.isPlayer !== undefined) {
+        const reward = isRanged ? GOLD_CONFIG.minionLastHitRanged : GOLD_CONFIG.minionLastHitMelee;
+        grantGold(attacker, reward, true);
+        grantXp(attacker, xpReward);
+      } else {
+        const assistReward = isRanged ? GOLD_CONFIG.minionAssistRanged : GOLD_CONFIG.minionAssistMelee;
+        for (const h of state.heroes) {
+          if (!h.alive || h.team === minion.team) continue;
+          if (Math.hypot(h.x - minion.x, h.y - minion.y) <= 320) {
+            grantGold(h, assistReward, true);
+            grantXp(h, Math.round(xpReward * 0.65));
+          }
+        }
       }
     }
   }
@@ -979,6 +1873,12 @@
     victim.respawnTimer = 10.0;
     victim.dashTimer = 0;
     victim.isRecalling = false;
+    victim.slowTimer = 0;
+    victim.sugarRushTimer = 0;
+
+    if (victim.isPlayer) {
+      cancelManualSkillAim();
+    }
 
     spawnParticles(victim.x, victim.y, victim.fillPrimary, 20, 150, 5);
 
@@ -988,12 +1888,17 @@
       if (killer.team === 'blue') state.blueKills += 1;
       else state.redKills += 1;
 
-      if (!state.firstBloodDone) {
+      const isFirstBlood = !state.firstBloodDone;
+      const killGold = GOLD_CONFIG.heroKill + (isFirstBlood ? GOLD_CONFIG.firstBloodBonus : 0);
+      grantGold(killer, killGold, true, 'KILL!');
+      grantXp(killer, LEVEL_CONFIG.xpPerHeroKill);
+
+      if (isFirstBlood) {
         state.firstBloodDone = true;
         sfx.killBanner(1);
         triggerAnnouncer(
-          'FIRST BLOOD!',
-          `${killer.name} (${killer.flavor}) SLAIN ${victim.name}`,
+          `FIRST BLOOD! (+${killGold}G)`,
+          `${killer.name} (${killer.roleLabel}) SLAIN ${victim.name}`,
           killer.team === 'blue' ? '#4fc3f7' : '#ff5252',
           3.0
         );
@@ -1007,7 +1912,7 @@
         sfx.killBanner(killer.streak);
         triggerAnnouncer(
           title,
-          `${killer.name} DEFEATED ${victim.name}`,
+          `${killer.name} DEFEATED ${victim.name} (+${killGold}G)`,
           killer.team === 'blue' ? '#4fc3f7' : '#ff5252',
           2.4
         );
@@ -1043,20 +1948,29 @@
       spawnParticles(turret.x, turret.y, turret.team === 'blue' ? '#0066ff' : '#e04819', 26, 175, 6);
       state.camera.shake = Math.max(state.camera.shake, 7);
 
+      const destroyingTeam = turret.team === 'blue' ? 'red' : 'blue';
+      for (const h of state.heroes) {
+        if (h.team === destroyingTeam) {
+          grantGold(h, GOLD_CONFIG.turretTeamBonus, true, 'TURRET');
+        }
+      }
+
       if (turret.id === 'r_base') {
         state.gameOver = true;
         state.winner = 'blue';
+        cancelManualSkillAim();
         sfx.victory();
         triggerAnnouncer('VICTORY!', 'RED BASE TURRET DESTROYED!', '#4fc3f7', 5.0);
       } else if (turret.id === 'b_base') {
         state.gameOver = true;
         state.winner = 'red';
+        cancelManualSkillAim();
         sfx.defeat();
         triggerAnnouncer('DEFEAT!', 'BLUE BASE TURRET DESTROYED!', '#ff5252', 5.0);
       } else {
         const isBlueDestroyed = turret.team === 'blue';
         triggerAnnouncer(
-          isBlueDestroyed ? 'OUR TURRET DESTROYED!' : 'TURRET DESTROYED!',
+          isBlueDestroyed ? 'OUR TURRET DESTROYED!' : `TURRET DESTROYED! (+${GOLD_CONFIG.turretTeamBonus}G)`,
           `${turret.lane.toUpperCase()} LANE TURRET FELL`,
           isBlueDestroyed ? '#ff7043' : '#69f0ae',
           2.4
@@ -1072,7 +1986,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // 6. INPUT SYSTEM (Virtual Analog + Action/Skill Buttons + Keyboard)
+  // 7. INPUT SYSTEM (Lobby UI + Shop Modal + Settings Modal + Manual Skill Aim)
   // --------------------------------------------------------------------------
   const keys = {};
   const touchState = {
@@ -1085,6 +1999,172 @@
     joyVecY: 0
   };
 
+  const SKILL_SHOT_RANGE = 510 * 0.88;
+  const SKILL_DASH_RANGE = 620 * 0.24;
+  const SKILL_ULT_RANGE = ULT_CONFIG.range;
+
+  const skillAimState = {
+    active: false,
+    slot: null,
+    pointerId: null,
+    originX: 0,
+    originY: 0,
+    currX: 0,
+    currY: 0,
+    angle: 0,
+    hasDragged: false,
+    cancelActive: false
+  };
+
+  let lastMouseLogical = { x: 0, y: 0, hasMoved: false };
+
+  function getAimCancelButton() {
+    const r = Math.max(26, Math.min(logicalW, logicalH) * 0.055);
+    return {
+      x: logicalW * 0.5,
+      y: logicalH * 0.19,
+      r
+    };
+  }
+
+  function logicalToWorld(lx, ly) {
+    if (!state || !state.camera) return { x: 0, y: 0 };
+    return {
+      x: (lx - logicalW * 0.5) / state.camera.zoom + state.camera.x,
+      y: (ly - logicalH * 0.5) / state.camera.zoom + state.camera.y
+    };
+  }
+
+  function getFallbackAimAngle(player, slot) {
+    if (lastMouseLogical.hasMoved && state && state.camera) {
+      const mw = logicalToWorld(lastMouseLogical.x, lastMouseLogical.y);
+      const dx = mw.x - player.x;
+      const dy = mw.y - player.y;
+      if (Math.hypot(dx, dy) > 6) {
+        return Math.atan2(dy, dx);
+      }
+    }
+
+    if (slot === 's1') {
+      let bestTarget = null;
+      let bestDist = 360;
+      for (const enemy of state.heroes) {
+        if (!enemy.alive || enemy.team === player.team) continue;
+        if (!isHeroVisibleToTeam(enemy, player.team)) continue;
+        const d = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = enemy;
+        }
+      }
+      if (bestTarget) {
+        return Math.atan2(bestTarget.y - player.y, bestTarget.x - player.x);
+      }
+      for (const m of state.minions) {
+        if (!m.alive || m.team === player.team) continue;
+        const d = Math.hypot(m.x - player.x, m.y - player.y);
+        if (d < 320) {
+          return Math.atan2(m.y - player.y, m.x - player.x);
+        }
+      }
+    }
+
+    return player.angle;
+  }
+
+  function startManualSkillAim(slot, pointerId, lx, ly) {
+    if (!state || state.gameOver) return false;
+    const player = state.heroes[0];
+    if (!player || !player.alive) return false;
+    if (player.stunTimer > 0) return false;
+    if (slot === 's1' && player.s1Cooldown > 0) return false;
+    if (slot === 's2' && player.s2Cooldown > 0) return false;
+    if (slot === 's3') {
+      if ((player.level || 1) < ULT_CONFIG.unlockLevel || player.ultCooldown > 0) return false;
+    }
+
+    skillAimState.active = true;
+    skillAimState.slot = slot;
+    skillAimState.pointerId = pointerId;
+    skillAimState.originX = lx;
+    skillAimState.originY = ly;
+    skillAimState.currX = lx;
+    skillAimState.currY = ly;
+    skillAimState.hasDragged = false;
+    skillAimState.cancelActive = false;
+    skillAimState.angle = getFallbackAimAngle(player, slot);
+    player.angle = skillAimState.angle;
+    return true;
+  }
+
+  function updateManualSkillAim(pointerId, lx, ly) {
+    if (!skillAimState.active || skillAimState.pointerId !== pointerId) return;
+    if (!state || !state.heroes[0] || !state.heroes[0].alive) {
+      cancelManualSkillAim();
+      return;
+    }
+
+    const player = state.heroes[0];
+    skillAimState.currX = lx;
+    skillAimState.currY = ly;
+
+    const cancelBtn = getAimCancelButton();
+    skillAimState.cancelActive =
+      Math.hypot(lx - cancelBtn.x, ly - cancelBtn.y) <= cancelBtn.r * 1.25;
+
+    const dragDx = lx - skillAimState.originX;
+    const dragDy = ly - skillAimState.originY;
+    if (Math.hypot(dragDx, dragDy) > 10) {
+      skillAimState.hasDragged = true;
+      skillAimState.angle = Math.atan2(dragDy, dragDx);
+      player.angle = skillAimState.angle;
+    } else if (!skillAimState.hasDragged && pointerId === 'mouse') {
+      const mw = logicalToWorld(lx, ly);
+      const wdx = mw.x - player.x;
+      const wdy = mw.y - player.y;
+      if (Math.hypot(wdx, wdy) > 6) {
+        skillAimState.angle = Math.atan2(wdy, wdx);
+        player.angle = skillAimState.angle;
+      }
+    }
+  }
+
+  function commitManualSkillAim(pointerId, forceCancel = false) {
+    if (!skillAimState.active || skillAimState.pointerId !== pointerId) return false;
+
+    const slot = skillAimState.slot;
+    const finalAngle = skillAimState.angle;
+    const shouldCancel = forceCancel || skillAimState.cancelActive;
+
+    skillAimState.active = false;
+    skillAimState.slot = null;
+    skillAimState.pointerId = null;
+    skillAimState.hasDragged = false;
+    skillAimState.cancelActive = false;
+
+    if (shouldCancel || !state || state.gameOver) return true;
+    const player = state.heroes[0];
+    if (!player || !player.alive) return true;
+
+    player.angle = finalAngle;
+    if (slot === 's1') {
+      performSkill1BobaShot(player, finalAngle);
+    } else if (slot === 's2') {
+      performSkill2StrawDash(player, finalAngle);
+    } else if (slot === 's3') {
+      performSkill3Ultimate(player, finalAngle);
+    }
+    return true;
+  }
+
+  function cancelManualSkillAim() {
+    skillAimState.active = false;
+    skillAimState.slot = null;
+    skillAimState.pointerId = null;
+    skillAimState.hasDragged = false;
+    skillAimState.cancelActive = false;
+  }
+
   let uiLayout = {
     joyBaseX: 120,
     joyBaseY: 0,
@@ -1092,13 +2172,220 @@
     atkBtn: { x: 0, y: 0, r: 44, label: 'ATK' },
     s1Btn: { x: 0, y: 0, r: 31, label: 'S1' },
     s2Btn: { x: 0, y: 0, r: 31, label: 'S2' },
-    fsBtn: { x: 0, y: 14, w: 68, h: 28 },
-    zoomBtn: { x: 0, y: 14, w: 78, h: 28 },
-    muteBtn: { x: 0, y: 14, w: 68, h: 28 },
-    resetBtn: { x: 0, y: 14, w: 76, h: 28 },
-    fsBannerBtn: { x: 0, y: 0, w: 300, h: 32 },
-    playAgainBtn: { x: 0, y: 0, w: 190, h: 48 }
+    s3Btn: { x: 0, y: 0, r: 34, label: 'ULT' },
+    settingsBtn: { x: 0, y: 14, w: 118, h: 30 },
+    goldShopBar: { x: 14, y: 97, w: 156, h: 28 },
+    quickBuyBtn: { x: 14, y: 130, w: 156, h: 34 },
+    miniBuildBar: { x: 14, y: 169, w: 156, h: 22 },
+    shopModal: {
+      card: { x: 0, y: 0, w: 660, h: 340 },
+      closeBtn: { x: 0, y: 0, w: 28, h: 28 },
+      presetBtns: [],
+      equippedSlots: [],
+      sellBtn: { x: 0, y: 0, w: 120, h: 28 },
+      catTabs: [],
+      itemCards: [],
+      buyBtn: { x: 0, y: 0, w: 160, h: 34 }
+    },
+    settingsModal: {
+      card: { x: 0, y: 0, w: 340, h: 280 },
+      closeBtn: { x: 0, y: 0, w: 30, h: 30 },
+      items: [],
+      doneBtn: { x: 0, y: 0, w: 140, h: 38 }
+    },
+    playAgainBtn: { x: 0, y: 0, w: 156, h: 46 },
+    modalLobbyBtn: { x: 0, y: 0, w: 132, h: 46 },
+    lobbyShowcaseCard: { x: 0, y: 0, w: 260, h: 260 },
+    lobbyBuildBtns: [],
+    lobbyHeroCards: [],
+    lobbyLaneBtns: [],
+    lobbyPlayBtn: { x: 0, y: 0, w: 280, h: 52 }
   };
+
+  function getSettingsItemsConfig() {
+    const items = [
+      {
+        id: 'sound',
+        label: 'SUARA (SFX)',
+        value: sfx.muted ? 'MATI' : 'AKTIF',
+        active: !sfx.muted,
+        type: 'toggle'
+      },
+      {
+        id: 'fullscreen',
+        label: 'LAYAR PENUH',
+        value: isFullscreenActive() ? 'AKTIF' : 'NONAKTIF',
+        active: isFullscreenActive(),
+        type: 'toggle'
+      },
+      {
+        id: 'zoom',
+        label: 'JARAK KAMERA',
+        value: wideZoomPref ? 'LUAS (WIDE)' : 'NORMAL',
+        active: wideZoomPref,
+        type: 'toggle'
+      }
+    ];
+
+    if (appMode === 'playing') {
+      items.push(
+        {
+          id: 'restart',
+          label: 'ULANGI PERTANDINGAN',
+          value: 'RESTART',
+          active: false,
+          type: 'action'
+        },
+        {
+          id: 'lobby',
+          label: 'KEMBALI KE LOBI',
+          value: 'KELUAR',
+          active: false,
+          type: 'danger'
+        }
+      );
+    }
+
+    return items;
+  }
+
+  function updateSettingsModalLayout() {
+    const w = logicalW;
+    const h = logicalH;
+    const items = getSettingsItemsConfig();
+    const cardW = Math.min(350, w - 36);
+    const headerH = 48;
+    const rowH = 38;
+    const rowGap = 8;
+    const footerH = 52;
+    const cardH = headerH + items.length * (rowH + rowGap) + footerH;
+    const cx = w / 2 - cardW / 2;
+    const cy = Math.max(16, h / 2 - cardH / 2);
+
+    uiLayout.settingsModal.card = { x: cx, y: cy, w: cardW, h: cardH };
+    uiLayout.settingsModal.closeBtn = { x: cx + cardW - 40, y: cy + 10, w: 28, h: 28 };
+
+    uiLayout.settingsModal.items = items.map((item, idx) => ({
+      ...item,
+      x: cx + 16,
+      y: cy + headerH + idx * (rowH + rowGap),
+      w: cardW - 32,
+      h: rowH
+    }));
+
+    const doneW = Math.min(160, cardW - 48);
+    uiLayout.settingsModal.doneBtn = {
+      x: cx + cardW / 2 - doneW / 2,
+      y: cy + cardH - 44,
+      w: doneW,
+      h: 34
+    };
+  }
+
+  function getFilteredShopItems() {
+    if (shopCategory === 'all') return ITEM_CATALOG;
+    return ITEM_CATALOG.filter(it => it.category === shopCategory);
+  }
+
+  function updateShopModalLayout() {
+    const w = logicalW;
+    const h = logicalH;
+    const cardW = Math.min(720, w - 28);
+    const cardH = Math.min(352, h - 24);
+    const cx = (w - cardW) / 2;
+    const cy = (h - cardH) / 2;
+
+    const sm = uiLayout.shopModal;
+    sm.card = { x: cx, y: cy, w: cardW, h: cardH };
+    sm.closeBtn = { x: cx + cardW - 38, y: cy + 10, w: 28, h: 28 };
+
+    const presetIds = ['burst', 'skill', 'tank'];
+    const pGap = 6;
+    const pW = 68;
+    const pStartX = cx + cardW - 48 - presetIds.length * (pW + pGap);
+    sm.presetBtns = presetIds.map((pid, i) => ({
+      id: pid,
+      label: pid.toUpperCase(),
+      x: pStartX + i * (pW + pGap),
+      y: cy + 12,
+      w: pW,
+      h: 24
+    }));
+
+    const bodyTop = cy + 46;
+    const bodyH = cardH - 56;
+    const leftW = Math.round(cardW * 0.36);
+    const leftX = cx + 12;
+    const rightX = leftX + leftW + 10;
+    const rightW = cardW - leftW - 34;
+
+    const slotAreaY = bodyTop + Math.round(bodyH * 0.51);
+    const slotGap = 6;
+    const slotW = (leftW - slotGap * 2) / 3;
+    const slotH = Math.max(34, Math.min(42, Math.round(bodyH * 0.15)));
+    sm.equippedSlots = Array.from({ length: 6 }, (_, i) => {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      return {
+        idx: i,
+        x: leftX + col * (slotW + slotGap),
+        y: slotAreaY + row * (slotH + slotGap),
+        w: slotW,
+        h: slotH
+      };
+    });
+
+    const sellY = slotAreaY + 2 * (slotH + slotGap) + 4;
+    sm.sellBtn = {
+      x: leftX,
+      y: sellY,
+      w: leftW,
+      h: Math.max(25, Math.min(31, bodyTop + bodyH - sellY))
+    };
+
+    const tabGap = 5;
+    const tabW = (rightW - tabGap * (SHOP_CATEGORIES.length - 1)) / SHOP_CATEGORIES.length;
+    const tabH = 24;
+    sm.catTabs = SHOP_CATEGORIES.map((cat, i) => ({
+      id: cat.id,
+      label: cat.label,
+      x: rightX + i * (tabW + tabGap),
+      y: bodyTop,
+      w: tabW,
+      h: tabH
+    }));
+
+    const filtered = getFilteredShopItems();
+    const gridTop = bodyTop + tabH + 8;
+    const detailBarH = 44;
+    const gridAvailH = bodyH - tabH - detailBarH - 14;
+    const cols = 2;
+    const rows = Math.max(1, Math.ceil(filtered.length / cols));
+    const itemGapX = 8;
+    const itemGapY = 6;
+    const itemW = (rightW - itemGapX) / cols;
+    const itemH = Math.max(34, Math.min(48, (gridAvailH - (rows - 1) * itemGapY) / rows));
+
+    sm.itemCards = filtered.map((item, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      return {
+        itemId: item.id,
+        x: rightX + col * (itemW + itemGapX),
+        y: gridTop + row * (itemH + itemGapY),
+        w: itemW,
+        h: itemH
+      };
+    });
+
+    const buyW = Math.min(148, Math.round(rightW * 0.36));
+    sm.buyBtn = {
+      x: rightX + rightW - buyW,
+      y: bodyTop + bodyH - detailBarH + 4,
+      w: buyW,
+      h: detailBarH - 6
+    };
+  }
 
   function updateUILayout() {
     const w = logicalW;
@@ -1120,41 +2407,99 @@
     };
 
     const arcDist = atkR + skillR + 20;
+    const ultR = Math.round(atkR * 0.76);
+    const ultDist = atkR + ultR + 24;
     uiLayout.s1Btn = {
-      x: uiLayout.atkBtn.x - Math.cos(0.32) * arcDist,
-      y: uiLayout.atkBtn.y - Math.sin(0.32) * arcDist,
+      x: uiLayout.atkBtn.x - Math.cos(0.24) * arcDist,
+      y: uiLayout.atkBtn.y - Math.sin(0.24) * arcDist,
       r: skillR,
       label: 'SHOT'
     };
     uiLayout.s2Btn = {
-      x: uiLayout.atkBtn.x - Math.cos(1.18) * arcDist,
-      y: uiLayout.atkBtn.y - Math.sin(1.18) * arcDist,
+      x: uiLayout.atkBtn.x - Math.cos(0.92) * arcDist,
+      y: uiLayout.atkBtn.y - Math.sin(0.92) * arcDist,
       r: skillR,
       label: 'DASH'
     };
-
-    // Responsive top-right utility buttons (zero overlap with center scoreboard)
-    if (w < 860) {
-      uiLayout.resetBtn = { x: w - 82, y: 14, w: 68, h: 26 };
-      uiLayout.fsBtn = { x: w - 154, y: 14, w: 66, h: 26 };
-      uiLayout.muteBtn = { x: w - 82, y: 44, w: 68, h: 26 };
-      uiLayout.zoomBtn = { x: w - 154, y: 44, w: 66, h: 26 };
-    } else {
-      uiLayout.resetBtn = { x: w - 88, y: 14, w: 74, h: 28 };
-      uiLayout.muteBtn = { x: w - 162, y: 14, w: 68, h: 28 };
-      uiLayout.zoomBtn = { x: w - 246, y: 14, w: 78, h: 28 };
-      uiLayout.fsBtn = { x: w - 320, y: 14, w: 68, h: 28 };
-    }
-
-    const bannerW = Math.min(310, w - 40);
-    uiLayout.fsBannerBtn = {
-      x: w / 2 - bannerW / 2,
-      y: h - 54,
-      w: bannerW,
-      h: 30
+    uiLayout.s3Btn = {
+      x: uiLayout.atkBtn.x - Math.cos(1.56) * ultDist,
+      y: uiLayout.atkBtn.y - Math.sin(1.56) * ultDist,
+      r: ultR,
+      label: 'ULT'
     };
 
-    uiLayout.playAgainBtn = { x: w / 2 - 95, y: h / 2 + 88, w: 190, h: 48 };
+    uiLayout.settingsBtn = { x: w - 130, y: 14, w: 116, h: 30 };
+
+    uiLayout.goldShopBar = { x: 14, y: 97, w: 156, h: 28 };
+    uiLayout.quickBuyBtn = { x: 14, y: 130, w: 156, h: 34 };
+    uiLayout.miniBuildBar = { x: 14, y: 169, w: 156, h: 22 };
+
+    uiLayout.playAgainBtn = { x: w / 2 - 150, y: h / 2 + 88, w: 162, h: 46 };
+    uiLayout.modalLobbyBtn = { x: w / 2 + 22, y: h / 2 + 88, w: 128, h: 46 };
+
+    const maxContainerW = Math.min(920, w - 36);
+    const maxContainerH = Math.min(340, h - 86);
+    const startX = (w - maxContainerW) / 2;
+    const topY = Math.max(50, (h - maxContainerH) / 2 + 4);
+
+    const showcaseW = Math.round(maxContainerW * 0.35);
+    const gap = 18;
+    const rightW = maxContainerW - showcaseW - gap;
+    const rightX = startX + showcaseW + gap;
+
+    uiLayout.lobbyShowcaseCard = {
+      x: startX,
+      y: topY,
+      w: showcaseW,
+      h: maxContainerH
+    };
+
+    const bGap = 6;
+    const bW = (showcaseW - 24 - bGap * 2) / 3;
+    const bH = 26;
+    const bY = topY + maxContainerH - bH - 12;
+    uiLayout.lobbyBuildBtns = ['burst', 'skill', 'tank'].map((bid, i) => ({
+      id: bid,
+      label: bid.toUpperCase(),
+      x: startX + 12 + i * (bW + bGap),
+      y: bY,
+      w: bW,
+      h: bH
+    }));
+
+    const heroRowY = topY + Math.round(maxContainerH * 0.31);
+    const heroCardH = Math.max(54, Math.min(68, Math.round(maxContainerH * 0.21)));
+    const heroCardGap = 10;
+    const heroCardW = (rightW - heroCardGap * 2) / 3;
+    uiLayout.lobbyHeroCards = HERO_ROSTER.map((_, i) => ({
+      x: rightX + i * (heroCardW + heroCardGap),
+      y: heroRowY,
+      w: heroCardW,
+      h: heroCardH
+    }));
+
+    const laneRowY = heroRowY + heroCardH + Math.max(24, Math.round(maxContainerH * 0.085));
+    const laneBtnH = Math.max(32, Math.min(38, Math.round(maxContainerH * 0.115)));
+    const laneBtnGap = 10;
+    const laneBtnW = (rightW - laneBtnGap * 2) / 3;
+    uiLayout.lobbyLaneBtns = LANE_OPTIONS.map((_, i) => ({
+      x: rightX + i * (laneBtnW + laneBtnGap),
+      y: laneRowY,
+      w: laneBtnW,
+      h: laneBtnH
+    }));
+
+    const playBtnY = laneRowY + laneBtnH + Math.max(12, Math.round(maxContainerH * 0.045));
+    const playBtnH = Math.max(44, Math.min(54, topY + maxContainerH - playBtnY));
+    uiLayout.lobbyPlayBtn = {
+      x: rightX,
+      y: playBtnY,
+      w: rightW,
+      h: playBtnH
+    };
+
+    updateSettingsModalLayout();
+    updateShopModalLayout();
   }
 
   function resizeCanvas() {
@@ -1162,15 +2507,14 @@
     viewH = window.innerHeight || document.documentElement.clientHeight || 450;
     dpr = Math.min(window.devicePixelRatio || 1, 3);
 
-    // Enforce landscape logical viewport even if browser/WebView blocks hardware rotation
     isRotatedPortrait = viewH > viewW;
     logicalW = isRotatedPortrait ? viewH : viewW;
     logicalH = isRotatedPortrait ? viewW : viewH;
 
     canvas.style.width = `${viewW}px`;
     canvas.style.height = `${viewH}px`;
-    canvas.width = Math.round(viewW * dpr);
-    canvas.height = Math.round(viewH * dpr);
+    canvas.width = Math.max(1, Math.round(viewW * dpr));
+    canvas.height = Math.max(1, Math.round(viewH * dpr));
 
     updateUILayout();
   }
@@ -1199,8 +2543,64 @@
   }
   resizeCanvas();
 
-  // Attempt immediate fullscreen & landscape on load (effective in WebView / standalone apps)
   enterFullscreenAndLandscape();
+
+  function openSettingsModal() {
+    shopOpen = false;
+    settingsOpen = true;
+    touchState.joyId = null;
+    touchState.joyVecX = 0;
+    touchState.joyVecY = 0;
+    cancelManualSkillAim();
+    updateSettingsModalLayout();
+    sfx.uiClick();
+  }
+
+  function closeSettingsModal() {
+    settingsOpen = false;
+    sfx.uiClick();
+  }
+
+  function openShopModal() {
+    if (appMode !== 'playing' || !state || state.gameOver) return;
+    settingsOpen = false;
+    shopOpen = true;
+    shopSelectedSlotIdx = -1;
+    const player = state.heroes[0];
+    const rec = getNextRecommendedItem(player);
+    if (rec) shopSelectedItemId = rec.item.id;
+    touchState.joyId = null;
+    touchState.joyVecX = 0;
+    touchState.joyVecY = 0;
+    cancelManualSkillAim();
+    updateShopModalLayout();
+    sfx.uiClick();
+  }
+
+  function closeShopModal() {
+    shopOpen = false;
+    shopSelectedSlotIdx = -1;
+    sfx.uiClick();
+  }
+
+  function startMatchFromLobby() {
+    settingsOpen = false;
+    shopOpen = false;
+    sfx.uiStart();
+    initGame();
+    appMode = 'playing';
+  }
+
+  function returnToLobby() {
+    settingsOpen = false;
+    shopOpen = false;
+    sfx.uiClick();
+    touchState.joyId = null;
+    touchState.joyVecX = 0;
+    touchState.joyVecY = 0;
+    cancelManualSkillAim();
+    appMode = 'lobby';
+  }
 
   window.addEventListener('keydown', (e) => {
     sfx.unlock();
@@ -1210,20 +2610,98 @@
 
     const k = e.key.toLowerCase();
     keys[k] = true;
+
+    if (k === 'escape') {
+      e.preventDefault();
+      if (skillAimState.active) cancelManualSkillAim();
+      else if (shopOpen) closeShopModal();
+      else if (settingsOpen) closeSettingsModal();
+      else openSettingsModal();
+      return;
+    }
+
+    if (k === 'f') {
+      e.preventDefault();
+      toggleFullscreen();
+      return;
+    }
+
+    if (settingsOpen) return;
+
+    if (appMode === 'lobby') {
+      if (k === 'enter' || k === ' ') {
+        e.preventDefault();
+        startMatchFromLobby();
+      } else if (k === 'arrowleft' || k === 'a') {
+        e.preventDefault();
+        lobbyState.selectedHeroIdx =
+          (lobbyState.selectedHeroIdx + HERO_ROSTER.length - 1) % HERO_ROSTER.length;
+        const h = HERO_ROSTER[lobbyState.selectedHeroIdx];
+        lobbyState.selectedLane = h.defaultLane;
+        lobbyState.selectedBuild = h.defaultBuild;
+        sfx.uiClick();
+      } else if (k === 'arrowright' || k === 'd') {
+        e.preventDefault();
+        lobbyState.selectedHeroIdx = (lobbyState.selectedHeroIdx + 1) % HERO_ROSTER.length;
+        const h = HERO_ROSTER[lobbyState.selectedHeroIdx];
+        lobbyState.selectedLane = h.defaultLane;
+        lobbyState.selectedBuild = h.defaultBuild;
+        sfx.uiClick();
+      } else if (k === '1') {
+        lobbyState.selectedLane = 'top';
+        sfx.uiClick();
+      } else if (k === '2') {
+        lobbyState.selectedLane = 'mid';
+        sfx.uiClick();
+      } else if (k === '3') {
+        lobbyState.selectedLane = 'bot';
+        sfx.uiClick();
+      }
+      return;
+    }
+
     if (!state || state.gameOver) return;
     const player = state.heroes[0];
+
+    if (k === 'b') {
+      e.preventDefault();
+      if (shopOpen) closeShopModal();
+      else openShopModal();
+      return;
+    }
+
+    if (k === 'g') {
+      e.preventDefault();
+      const rec = getNextRecommendedItem(player);
+      if (rec && rec.affordable) {
+        purchaseItemForHero(player, rec.item.id, false);
+      }
+      return;
+    }
+
+    if (shopOpen) return;
+
     if (k === ' ' || k === 'j') {
       e.preventDefault();
       performBasicAttack(player);
     } else if (k === 'q' || k === 'k') {
       e.preventDefault();
-      performSkill1BobaShot(player);
+      if (!skillAimState.active) {
+        const ang = getFallbackAimAngle(player, 's1');
+        performSkill1BobaShot(player, ang);
+      }
     } else if (k === 'e' || k === 'l') {
       e.preventDefault();
-      performSkill2StrawDash(player);
-    } else if (k === 'f') {
+      if (!skillAimState.active) {
+        const ang = getFallbackAimAngle(player, 's2');
+        performSkill2StrawDash(player, ang);
+      }
+    } else if (k === 'r') {
       e.preventDefault();
-      toggleFullscreen();
+      if (!skillAimState.active) {
+        const ang = getFallbackAimAngle(player, 's3');
+        performSkill3Ultimate(player, ang);
+      }
     }
   });
 
@@ -1235,57 +2713,225 @@
     return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   }
 
+  function handleSettingsModalPointer(x, y) {
+    updateSettingsModalLayout();
+    const modal = uiLayout.settingsModal;
+
+    if (pointInRect(x, y, modal.closeBtn) || pointInRect(x, y, modal.doneBtn)) {
+      closeSettingsModal();
+      return;
+    }
+
+    for (const item of modal.items) {
+      if (pointInRect(x, y, item)) {
+        if (item.id === 'sound') {
+          sfx.muted = !sfx.muted;
+          if (!sfx.muted) sfx.uiClick();
+        } else if (item.id === 'fullscreen') {
+          sfx.uiClick();
+          toggleFullscreen();
+        } else if (item.id === 'zoom') {
+          wideZoomPref = !wideZoomPref;
+          if (state && state.camera) {
+            state.camera.wideZoom = wideZoomPref;
+          }
+          sfx.uiClick();
+        } else if (item.id === 'restart') {
+          settingsOpen = false;
+          sfx.uiClick();
+          initGame();
+        } else if (item.id === 'lobby') {
+          returnToLobby();
+        }
+        updateSettingsModalLayout();
+        return;
+      }
+    }
+
+    if (!pointInRect(x, y, modal.card)) {
+      closeSettingsModal();
+    }
+  }
+
+  function handleShopModalPointer(x, y) {
+    updateShopModalLayout();
+    const sm = uiLayout.shopModal;
+    const player = state.heroes[0];
+
+    if (pointInRect(x, y, sm.closeBtn)) {
+      closeShopModal();
+      return;
+    }
+
+    for (const pb of sm.presetBtns) {
+      if (pointInRect(x, y, pb)) {
+        player.buildPreset = pb.id;
+        sfx.uiClick();
+        return;
+      }
+    }
+
+    for (const tab of sm.catTabs) {
+      if (pointInRect(x, y, tab)) {
+        shopCategory = tab.id;
+        updateShopModalLayout();
+        const filtered = getFilteredShopItems();
+        if (filtered.length > 0 && !filtered.some(it => it.id === shopSelectedItemId)) {
+          shopSelectedItemId = filtered[0].id;
+        }
+        sfx.uiClick();
+        return;
+      }
+    }
+
+    for (const slot of sm.equippedSlots) {
+      if (pointInRect(x, y, slot)) {
+        if (slot.idx < player.items.length) {
+          shopSelectedSlotIdx = slot.idx;
+          shopSelectedItemId = player.items[slot.idx];
+          sfx.uiClick();
+        }
+        return;
+      }
+    }
+
+    if (shopSelectedSlotIdx >= 0 && shopSelectedSlotIdx < player.items.length) {
+      if (pointInRect(x, y, sm.sellBtn)) {
+        sellHeroItemSlot(player, shopSelectedSlotIdx);
+        shopSelectedSlotIdx = -1;
+        return;
+      }
+    }
+
+    for (const card of sm.itemCards) {
+      if (pointInRect(x, y, card)) {
+        shopSelectedItemId = card.itemId;
+        shopSelectedSlotIdx = -1;
+        sfx.uiClick();
+        return;
+      }
+    }
+
+    if (pointInRect(x, y, sm.buyBtn)) {
+      const ok = purchaseItemForHero(player, shopSelectedItemId, false);
+      if (ok) {
+        const rec = getNextRecommendedItem(player);
+        if (rec) shopSelectedItemId = rec.item.id;
+      }
+      return;
+    }
+
+    if (!pointInRect(x, y, sm.card)) {
+      closeShopModal();
+    }
+  }
+
   function handlePointerDown(id, x, y) {
     sfx.unlock();
 
-    if (pointInRect(x, y, uiLayout.fsBtn)) {
-      toggleFullscreen();
-      return;
+    if (id === 'mouse') {
+      lastMouseLogical.x = x;
+      lastMouseLogical.y = y;
+      lastMouseLogical.hasMoved = true;
     }
 
-    if (!isFullscreenActive() && pointInRect(x, y, uiLayout.fsBannerBtn)) {
-      manualFullscreenOff = false;
-      enterFullscreenAndLandscape();
-      return;
-    }
-
-    // Automatically force fullscreen & landscape on first user interaction
     if (!manualFullscreenOff && (!isFullscreenActive() || isRotatedPortrait)) {
       enterFullscreenAndLandscape();
     }
 
-    if (pointInRect(x, y, uiLayout.zoomBtn)) {
-      state.camera.wideZoom = !state.camera.wideZoom;
-      return;
-    }
-    if (pointInRect(x, y, uiLayout.muteBtn)) {
-      sfx.muted = !sfx.muted;
-      return;
-    }
-    if (pointInRect(x, y, uiLayout.resetBtn)) {
-      initGame();
+    if (settingsOpen) {
+      handleSettingsModalPointer(x, y);
       return;
     }
 
+    if (shopOpen) {
+      handleShopModalPointer(x, y);
+      return;
+    }
+
+    if (pointInRect(x, y, uiLayout.settingsBtn)) {
+      openSettingsModal();
+      return;
+    }
+
+    if (appMode === 'lobby') {
+      for (const bBtn of uiLayout.lobbyBuildBtns) {
+        if (pointInRect(x, y, bBtn)) {
+          lobbyState.selectedBuild = bBtn.id;
+          sfx.uiClick();
+          return;
+        }
+      }
+
+      for (let i = 0; i < uiLayout.lobbyHeroCards.length; i++) {
+        if (pointInRect(x, y, uiLayout.lobbyHeroCards[i])) {
+          lobbyState.selectedHeroIdx = i;
+          lobbyState.selectedLane = HERO_ROSTER[i].defaultLane;
+          lobbyState.selectedBuild = HERO_ROSTER[i].defaultBuild;
+          sfx.uiClick();
+          return;
+        }
+      }
+
+      for (let i = 0; i < uiLayout.lobbyLaneBtns.length; i++) {
+        if (pointInRect(x, y, uiLayout.lobbyLaneBtns[i])) {
+          lobbyState.selectedLane = LANE_OPTIONS[i].id;
+          sfx.uiClick();
+          return;
+        }
+      }
+
+      if (pointInRect(x, y, uiLayout.lobbyPlayBtn)) {
+        startMatchFromLobby();
+        return;
+      }
+      return;
+    }
+
+    if (!state) return;
+
     if (state.gameOver) {
       if (pointInRect(x, y, uiLayout.playAgainBtn)) {
+        sfx.uiStart();
         initGame();
+      } else if (pointInRect(x, y, uiLayout.modalLobbyBtn)) {
+        returnToLobby();
       }
       return;
     }
 
     const player = state.heroes[0];
+    if (!player) return;
+
+    if (pointInRect(x, y, uiLayout.goldShopBar) || pointInRect(x, y, uiLayout.miniBuildBar)) {
+      openShopModal();
+      return;
+    }
+
+    if (pointInRect(x, y, uiLayout.quickBuyBtn)) {
+      const rec = getNextRecommendedItem(player);
+      if (rec && rec.affordable) {
+        purchaseItemForHero(player, rec.item.id, false);
+      } else {
+        openShopModal();
+      }
+      return;
+    }
 
     if (Math.hypot(x - uiLayout.atkBtn.x, y - uiLayout.atkBtn.y) <= uiLayout.atkBtn.r * 1.25) {
       performBasicAttack(player);
       return;
     }
     if (Math.hypot(x - uiLayout.s1Btn.x, y - uiLayout.s1Btn.y) <= uiLayout.s1Btn.r * 1.3) {
-      performSkill1BobaShot(player);
+      startManualSkillAim('s1', id, x, y);
       return;
     }
     if (Math.hypot(x - uiLayout.s2Btn.x, y - uiLayout.s2Btn.y) <= uiLayout.s2Btn.r * 1.3) {
-      performSkill2StrawDash(player);
+      startManualSkillAim('s2', id, x, y);
+      return;
+    }
+    if (Math.hypot(x - uiLayout.s3Btn.x, y - uiLayout.s3Btn.y) <= uiLayout.s3Btn.r * 1.35) {
+      startManualSkillAim('s3', id, x, y);
       return;
     }
 
@@ -1306,6 +2952,17 @@
   }
 
   function handlePointerMove(id, x, y) {
+    if (id === 'mouse') {
+      lastMouseLogical.x = x;
+      lastMouseLogical.y = y;
+      lastMouseLogical.hasMoved = true;
+    }
+
+    if (skillAimState.active && skillAimState.pointerId === id) {
+      updateManualSkillAim(id, x, y);
+      return;
+    }
+
     if (touchState.joyId === id) {
       touchState.joyCurrX = x;
       touchState.joyCurrY = y;
@@ -1313,7 +2970,12 @@
     }
   }
 
-  function handlePointerUp(id) {
+  function handlePointerUp(id, cancelled = false) {
+    if (skillAimState.active && skillAimState.pointerId === id) {
+      commitManualSkillAim(id, cancelled);
+      return;
+    }
+
     if (touchState.joyId === id) {
       touchState.joyId = null;
       touchState.joyVecX = 0;
@@ -1355,13 +3017,17 @@
   canvas.addEventListener('touchend', (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) {
-      handlePointerUp(t.identifier);
+      const pt = toLogicalCoords(t.clientX, t.clientY);
+      handlePointerMove(t.identifier, pt.x, pt.y);
+      handlePointerUp(t.identifier, false);
     }
   }, { passive: false });
 
   canvas.addEventListener('touchcancel', (e) => {
     for (const t of e.changedTouches) {
-      handlePointerUp(t.identifier);
+      const pt = toLogicalCoords(t.clientX, t.clientY);
+      handlePointerMove(t.identifier, pt.x, pt.y);
+      handlePointerUp(t.identifier, true);
     }
   });
 
@@ -1373,12 +3039,14 @@
     const pt = toLogicalCoords(e.clientX, e.clientY);
     handlePointerMove('mouse', pt.x, pt.y);
   });
-  window.addEventListener('mouseup', () => {
-    handlePointerUp('mouse');
+  window.addEventListener('mouseup', (e) => {
+    const pt = toLogicalCoords(e.clientX, e.clientY);
+    handlePointerMove('mouse', pt.x, pt.y);
+    handlePointerUp('mouse', false);
   });
 
   // --------------------------------------------------------------------------
-  // 7. MINION AI & BOT HERO AI (Lane March, Wave Clash, Siege Protection)
+  // 8. MINION AI & BOT HERO AI (Attack-Range Aware Positioning & Kiting)
   // --------------------------------------------------------------------------
   function updateMinions(dt) {
     for (const m of state.minions) {
@@ -1391,7 +3059,7 @@
 
       let target = null;
       let targetType = null;
-      let bestDist = 155;
+      let bestDist = 185;
 
       for (const other of state.minions) {
         if (!other.alive || other.team === m.team) continue;
@@ -1404,7 +3072,7 @@
       }
 
       if (!target) {
-        bestDist = 165;
+        bestDist = 195;
         for (const t of state.turrets) {
           if (!t.alive || t.team === m.team) continue;
           const d = Math.hypot(t.x - m.x, t.y - m.y);
@@ -1417,7 +3085,7 @@
       }
 
       if (!target) {
-        bestDist = 140;
+        bestDist = 170;
         for (const h of state.heroes) {
           if (!h.alive || h.team === m.team) continue;
           if (!isHeroVisibleToTeam(h, m.team)) continue;
@@ -1448,7 +3116,7 @@
             m.atkAnim = 0.16;
 
             if (m.role === 'ranged') {
-              const spd = 310;
+              const spd = 335;
               state.projectiles.push({
                 kind: 'minion_shot',
                 team: m.team,
@@ -1459,7 +3127,7 @@
                 vy: Math.sin(m.angle) * spd,
                 radius: 4.5,
                 damage: m.damage,
-                life: 0.52
+                life: 0.56
               });
             } else {
               if (targetType === 'minion') applyDamageToMinion(target, m.damage, null);
@@ -1476,7 +3144,7 @@
         const dy = wp.y - m.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist < 32 && m.waypointIdx < path.length - 1) {
+        if (dist < 42 && m.waypointIdx < path.length - 1) {
           m.waypointIdx += 1;
         }
         m.angle = Math.atan2(dy, dx);
@@ -1514,11 +3182,21 @@
   }
 
   function updateBotAI(bot, dt) {
+    bot.botShopTimer -= dt;
+    if (bot.botShopTimer <= 0) {
+      bot.botShopTimer = 2.6;
+      const rec = getNextRecommendedItem(bot);
+      if (rec && rec.affordable) {
+        purchaseItemForHero(bot, rec.item.id, true);
+      }
+    }
+
     if (!bot.alive) return;
 
     const isBlue = bot.team === 'blue';
-    const basePos = isBlue ? { x: -690, y: 0 } : { x: 690, y: 0 };
+    const basePos = isBlue ? { x: -ARENA.baseOffsetX, y: 0 } : { x: ARENA.baseOffsetX, y: 0 };
     const hpPercent = (bot.hp / bot.maxHp) * 100;
+    const isRangedHero = bot.attackType === 'ranged';
 
     if (hpPercent < 40) {
       bot.isRecalling = true;
@@ -1533,13 +3211,13 @@
         const dx = basePos.x - bot.x;
         const dy = basePos.y - bot.y;
         const dist = Math.hypot(dx, dy);
-        if (dist > 22) {
+        if (dist > 28) {
           bot.angle = Math.atan2(dy, dx);
           bot.vx = Math.cos(bot.angle) * bot.speed;
           bot.vy = Math.sin(bot.angle) * bot.speed;
           if (bot.s2Cooldown <= 0) {
             const threatClose = state.heroes.some(
-              e => e.alive && e.team !== bot.team && Math.hypot(e.x - bot.x, e.y - bot.y) < 160
+              e => e.alive && e.team !== bot.team && Math.hypot(e.x - bot.x, e.y - bot.y) < 190
             );
             if (threatClose) performSkill2StrawDash(bot);
           }
@@ -1553,7 +3231,7 @@
     }
 
     let nearestEnemy = null;
-    let nearestEnemyDist = 230;
+    let nearestEnemyDist = Math.max(300, bot.attackRange + 65);
     for (const enemy of state.heroes) {
       if (!enemy.alive || enemy.team === bot.team) continue;
       if (!isHeroVisibleToTeam(enemy, bot.team)) continue;
@@ -1569,13 +3247,29 @@
       const dy = nearestEnemy.y - bot.y;
       bot.angle = Math.atan2(dy, dx);
 
-      if (nearestEnemyDist < 215 && nearestEnemyDist > 55 && bot.s1Cooldown <= 0) {
+      const engageRange = isRangedHero
+        ? Math.max(115, bot.attackRange - 14)
+        : Math.max(48, bot.attackRange - 8);
+      const kiteMinRange = isRangedHero ? bot.attackRange * 0.48 : 0;
+
+      if (
+        (bot.level || 1) >= ULT_CONFIG.unlockLevel &&
+        bot.ultCooldown <= 0 &&
+        nearestEnemyDist <= ULT_CONFIG.range + 40
+      ) {
+        performSkill3Ultimate(bot, Math.atan2(dy, dx));
+      }
+      if (nearestEnemyDist < 310 && nearestEnemyDist > 55 && bot.s1Cooldown <= 0) {
         performSkill1BobaShot(bot);
       }
 
-      if (nearestEnemyDist > 42) {
+      if (nearestEnemyDist > engageRange) {
         bot.vx = Math.cos(bot.angle) * bot.speed;
         bot.vy = Math.sin(bot.angle) * bot.speed;
+      } else if (isRangedHero && nearestEnemyDist < kiteMinRange) {
+        bot.vx = -Math.cos(bot.angle) * (bot.speed * 0.78);
+        bot.vy = -Math.sin(bot.angle) * (bot.speed * 0.78);
+        performBasicAttack(bot);
       } else {
         bot.vx = 0;
         bot.vy = 0;
@@ -1585,7 +3279,7 @@
     }
 
     let nearestMinion = null;
-    let nearestMinionDist = 195;
+    let nearestMinionDist = Math.max(250, bot.attackRange + 50);
     for (const m of state.minions) {
       if (!m.alive || m.team === bot.team) continue;
       const d = Math.hypot(m.x - bot.x, m.y - bot.y);
@@ -1599,7 +3293,11 @@
       const dx = nearestMinion.x - bot.x;
       const dy = nearestMinion.y - bot.y;
       bot.angle = Math.atan2(dy, dx);
-      if (nearestMinionDist > 38) {
+      const minionEngageRange = isRangedHero
+        ? Math.max(105, bot.attackRange - 12)
+        : Math.max(44, bot.attackRange - 8);
+
+      if (nearestMinionDist > minionEngageRange) {
         bot.vx = Math.cos(bot.angle) * bot.speed;
         bot.vy = Math.sin(bot.angle) * bot.speed;
       } else {
@@ -1628,7 +3326,7 @@
       const path = isBlue ? rawPath : [...rawPath].reverse();
       const wp = path[Math.min(bot.waypointIdx, path.length - 1)];
       const distToWp = Math.hypot(wp.x - bot.x, wp.y - bot.y);
-      if (distToWp < 42 && bot.waypointIdx < path.length - 1) {
+      if (distToWp < 52 && bot.waypointIdx < path.length - 1) {
         bot.waypointIdx += 1;
       }
 
@@ -1637,18 +3335,22 @@
         m => m.alive && m.team === bot.team && Math.hypot(m.x - targetTurret.x, m.y - targetTurret.y) < targetTurret.dangerRadius
       );
 
-      if (!hasFriendlyMinionTank && targetTurret.hp > 35 && distToTurret <= targetTurret.dangerRadius + 24) {
+      if (!hasFriendlyMinionTank && targetTurret.hp > 35 && distToTurret <= targetTurret.dangerRadius + 28) {
         bot.vx = 0;
         bot.vy = 0;
         return;
       }
 
-      const goal = distToTurret < 220 ? targetTurret : wp;
+      const goal = distToTurret < Math.max(270, bot.attackRange + 50) ? targetTurret : wp;
       const dx = goal.x - bot.x;
       const dy = goal.y - bot.y;
       bot.angle = Math.atan2(dy, dx);
 
-      if (distToTurret > targetTurret.radius + 32) {
+      const turretStopRange = isRangedHero
+        ? Math.max(targetTurret.radius + 36, bot.attackRange - 8)
+        : targetTurret.radius + 36;
+
+      if (distToTurret > turretStopRange) {
         bot.vx = Math.cos(bot.angle) * bot.speed;
         bot.vy = Math.sin(bot.angle) * bot.speed;
       } else {
@@ -1661,10 +3363,15 @@
   }
 
   // --------------------------------------------------------------------------
-  // 8. MAIN UPDATE LOOP
+  // 9. MAIN UPDATE LOOP
   // --------------------------------------------------------------------------
   function update(dt) {
-    if (!state) return;
+    if (appMode === 'lobby') {
+      lobbyState.time += dt;
+      return;
+    }
+
+    if (!state || settingsOpen || shopOpen) return;
 
     if (state.announcer.timer > 0) {
       state.announcer.timer = Math.max(0, state.announcer.timer - dt);
@@ -1696,9 +3403,30 @@
       if (hero.atkAnim > 0) hero.atkAnim = Math.max(0, hero.atkAnim - dt);
       if (hero.s1Cooldown > 0) hero.s1Cooldown = Math.max(0, hero.s1Cooldown - dt);
       if (hero.s2Cooldown > 0) hero.s2Cooldown = Math.max(0, hero.s2Cooldown - dt);
+      if (hero.ultCooldown > 0) hero.ultCooldown = Math.max(0, hero.ultCooldown - dt);
+      if (hero.ultActiveTimer > 0) {
+        hero.ultActiveTimer = Math.max(0, hero.ultActiveTimer - dt);
+        if (hero.ultActiveTimer === 0) hero.shield = 0;
+      }
+      if (hero.stunTimer > 0) hero.stunTimer = Math.max(0, hero.stunTimer - dt);
       if (hero.revealTimer > 0) hero.revealTimer = Math.max(0, hero.revealTimer - dt);
+      if (hero.slowTimer > 0) hero.slowTimer = Math.max(0, hero.slowTimer - dt);
+      if (hero.sugarRushTimer > 0) hero.sugarRushTimer = Math.max(0, hero.sugarRushTimer - dt);
+
+      hero.passiveGoldAcc += GOLD_CONFIG.passivePerSec * dt;
+      if (hero.passiveGoldAcc >= 1) {
+        const wholeGold = Math.floor(hero.passiveGoldAcc);
+        hero.gold += wholeGold;
+        hero.passiveGoldAcc -= wholeGold;
+      }
+      if (hero.alive) {
+        grantXp(hero, LEVEL_CONFIG.passiveXpPerSec * dt);
+      }
 
       if (!hero.alive) {
+        if (!hero.isPlayer) {
+          updateBotAI(hero, dt);
+        }
         hero.respawnTimer -= dt;
         if (hero.respawnTimer <= 0) {
           hero.alive = true;
@@ -1712,13 +3440,20 @@
         continue;
       }
 
-      const ownBaseX = hero.team === 'blue' ? -690 : 690;
-      if (Math.hypot(hero.x - ownBaseX, hero.y) < 88 && hero.hp < hero.maxHp) {
-        hero.hp = Math.min(hero.maxHp, hero.hp + 28 * dt);
+      if (hero.hpRegen > 0 && hero.hp < hero.maxHp) {
+        hero.hp = Math.min(hero.maxHp, hero.hp + hero.hpRegen * dt);
+      }
+
+      const ownBaseX = hero.team === 'blue' ? -ARENA.baseOffsetX : ARENA.baseOffsetX;
+      if (Math.hypot(hero.x - ownBaseX, hero.y) < 110 && hero.hp < hero.maxHp) {
+        hero.hp = Math.min(hero.maxHp, hero.hp + 30 * dt);
         if (Math.random() < 0.25) {
           spawnParticles(hero.x, hero.y, '#69f0ae', 1, 30, 3);
         }
       }
+
+      const speedMult = (hero.slowTimer > 0 ? 0.72 : 1.0) + (hero.sugarRushTimer > 0 ? 0.16 : 0);
+      const effectiveSpeed = hero.speed * speedMult;
 
       if (hero.isPlayer) {
         let ix = touchState.joyVecX;
@@ -1733,20 +3468,24 @@
           const norm = Math.min(1, mag);
           const nx = (ix / mag) * norm;
           const ny = (iy / mag) * norm;
-          hero.vx = nx * hero.speed;
-          hero.vy = ny * hero.speed;
-          hero.angle = Math.atan2(ny, nx);
+          hero.vx = nx * effectiveSpeed;
+          hero.vy = ny * effectiveSpeed;
+          if (!skillAimState.active) {
+            hero.angle = Math.atan2(ny, nx);
+          }
         } else {
           hero.vx = 0;
           hero.vy = 0;
         }
       } else {
         updateBotAI(hero, dt);
+        hero.vx *= speedMult;
+        hero.vy *= speedMult;
       }
 
       if (hero.dashTimer > 0) {
         hero.dashTimer -= dt;
-        const dashSpeed = 520;
+        const dashSpeed = 620;
         hero.x += hero.dashDirX * dashSpeed * dt;
         hero.y += hero.dashDirY * dashSpeed * dt;
         if (Math.random() < 0.65) {
@@ -1855,7 +3594,7 @@
       if (locked && turret.fireCooldown <= 0) {
         turret.fireCooldown = 1.05;
         const ang = Math.atan2(locked.y - turret.y, locked.x - turret.x);
-        const spd = 390;
+        const spd = 430;
         state.projectiles.push({
           kind: 'turret_shot',
           team: turret.team,
@@ -1866,10 +3605,10 @@
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
           radius: 6,
-          damage: turret.tier === 3 ? 22 : 16,
-          life: 1.1
+          damage: turret.tier === 3 ? 26 : 19,
+          life: 1.25
         });
-        if (Math.hypot(turret.x - player.x, turret.y - player.y) < 420) {
+        if (player && Math.hypot(turret.x - player.x, turret.y - player.y) < 520) {
           sfx.turretShot(turret.team === 'red');
         }
       }
@@ -1885,7 +3624,7 @@
 
       if (p.kind === 'turret_shot' && p.targetEntity && p.targetEntity.alive) {
         const ang = Math.atan2(p.targetEntity.y - p.y, p.targetEntity.x - p.x);
-        const spd = 390;
+        const spd = 430;
         p.vx = Math.cos(ang) * spd;
         p.vy = Math.sin(ang) * spd;
       }
@@ -1899,8 +3638,8 @@
         if (!h.alive || h.team === p.team) continue;
         if (p.kind === 'turret_shot' && p.targetEntity && h !== p.targetEntity) continue;
         if (Math.hypot(h.x - p.x, h.y - p.y) <= h.radius + p.radius) {
-          applyDamageToHero(h, p.damage, p.owner);
-          if (p.owner && p.owner.isPlayer) sfx.bobaPop();
+          applyDamageToHero(h, p.damage, p.owner, Boolean(p.isCrit), Boolean(p.chilled));
+          if (p.owner && p.owner.isPlayer && p.kind === 'boba_shot') sfx.bobaPop();
           hit = true;
           break;
         }
@@ -1911,19 +3650,21 @@
           if (!m.alive || m.team === p.team) continue;
           if (p.kind === 'turret_shot' && p.targetEntity && m !== p.targetEntity) continue;
           if (Math.hypot(m.x - p.x, m.y - p.y) <= m.radius + p.radius) {
-            applyDamageToMinion(m, p.damage, p.owner);
+            const minionBonus = p.kind === 'basic_shot' ? 3 : 0;
+            applyDamageToMinion(m, p.damage + minionBonus, p.owner);
             hit = true;
             break;
           }
         }
       }
 
-      if (!hit && (p.kind === 'boba_shot' || p.kind === 'minion_shot')) {
+      if (!hit && (p.kind === 'boba_shot' || p.kind === 'basic_shot' || p.kind === 'minion_shot')) {
         for (const t of state.turrets) {
           if (!t.alive || t.team === p.team) continue;
           if (Math.hypot(t.x - p.x, t.y - p.y) <= t.radius + p.radius) {
-            applyDamageToTurret(t, p.damage, p.owner);
-            if (p.owner && p.owner.isPlayer) sfx.bobaPop();
+            const turretDmg = Math.round(p.damage * (1 + (p.turretBonus || 0)));
+            applyDamageToTurret(t, turretDmg, p.owner);
+            if (p.owner && p.owner.isPlayer && p.kind === 'boba_shot') sfx.bobaPop();
             hit = true;
             break;
           }
@@ -1937,13 +3678,22 @@
 
     updateParticlesAndTexts(dt);
 
-    const targetZoom = state.camera.wideZoom ? 0.72 : 1.05;
+    const targetZoom = state.camera.wideZoom ? 0.60 : 0.86;
     state.camera.zoom += (targetZoom - state.camera.zoom) * Math.min(1, dt * 6);
-    state.camera.x += (player.x - state.camera.x) * Math.min(1, dt * 7.5);
-    state.camera.y += (player.y - state.camera.y) * Math.min(1, dt * 7.5);
+    if (player) {
+      state.camera.x += (player.x - state.camera.x) * Math.min(1, dt * 7.5);
+      state.camera.y += (player.y - state.camera.y) * Math.min(1, dt * 7.5);
+    }
   }
 
   function updateParticlesAndTexts(dt) {
+    if (Array.isArray(state.ultZones)) {
+      for (let i = state.ultZones.length - 1; i >= 0; i--) {
+        state.ultZones[i].life -= dt;
+        if (state.ultZones[i].life <= 0) state.ultZones.splice(i, 1);
+      }
+    }
+
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const pt = state.particles[i];
       pt.life -= dt;
@@ -1963,7 +3713,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // 9. RENDERING ENGINE (Crisp HD Flat 2D Vector Style + Translucent HUD)
+  // 10. RENDERING ENGINE (Vector Icons + Lobby + Shop + Settings + Arena + Aim)
   // --------------------------------------------------------------------------
   function drawOutlinedText(text, x, y, fillColor, strokeColor = 'rgba(0, 0, 0, 0.85)', lineWidth = 2.5) {
     ctx.save();
@@ -1975,6 +3725,846 @@
     ctx.fillStyle = fillColor;
     ctx.fillText(text, x, y);
     ctx.restore();
+  }
+
+  function drawRoundedRect(x, y, w, h, r) {
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, r);
+    } else {
+      const rad = Math.min(r, w / 2, h / 2);
+      ctx.moveTo(x + rad, y);
+      ctx.lineTo(x + w - rad, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+      ctx.lineTo(x + w, y + h - rad);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+      ctx.lineTo(x + rad, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+      ctx.lineTo(x, y + rad);
+      ctx.quadraticCurveTo(x, y, x + rad, y);
+      ctx.closePath();
+    }
+  }
+
+  function drawGoldCoinIcon(cx, cy, r) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffb300';
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#fff59d';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+    ctx.strokeStyle = '#8d5524';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawItemIcon(itemId, cx, cy, r) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    if (itemId === 'tapioca_pearl') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#3e200d';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#ffb74d';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, -r * 0.3, r * 0.26, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe0b2';
+      ctx.fill();
+    } else if (itemId === 'ice_cube') {
+      const s = r * 1.45;
+      drawRoundedRect(-s / 2, -s / 2, s, s, 4);
+      ctx.fillStyle = '#29b6f6';
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#e1f5fe';
+      ctx.stroke();
+      drawRoundedRect(-s * 0.28, -s * 0.28, s * 0.56, s * 0.56, 2);
+      ctx.fillStyle = '#b3e5fc';
+      ctx.fill();
+    } else if (itemId === 'cheese_foam') {
+      ctx.beginPath();
+      ctx.arc(-r * 0.35, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.arc(r * 0.35, 0, r * 0.55, 0, Math.PI * 2);
+      ctx.arc(0, -r * 0.28, r * 0.65, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff59d';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#fbc02d';
+      ctx.stroke();
+    } else if (itemId === 'wide_straw') {
+      ctx.rotate(-0.65);
+      drawRoundedRect(-r * 0.9, -r * 0.26, r * 1.8, r * 0.52, 3);
+      ctx.fillStyle = '#66bb6a';
+      ctx.fill();
+      ctx.fillStyle = '#e8f5e9';
+      ctx.fillRect(-r * 0.25, -r * 0.26, r * 0.35, r * 0.52);
+    } else if (itemId === 'brown_sugar_blast') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#e65100';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#ffd54f';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.58, 0, Math.PI * 2);
+      ctx.fillStyle = '#3e1f09';
+      ctx.fill();
+      ctx.fillStyle = '#fff59d';
+      ctx.beginPath();
+      ctx.arc(-r * 0.25, -r * 0.25, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (itemId === 'dragon_cannon') {
+      ctx.beginPath();
+      ctx.arc(-r * 0.22, 0, r * 0.72, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff7043';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(r * 0.26, 0, r * 0.68, 0, Math.PI * 2);
+      ctx.fillStyle = '#29b6f6';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff59d';
+      ctx.fill();
+    } else if (itemId === 'matcha_frost_orb') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#0288d1';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#b3e5fc';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.56, 0, Math.PI * 2);
+      ctx.fillStyle = '#7cb342';
+      ctx.fill();
+    } else if (itemId === 'taro_milk_shield') {
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r * 0.85, -r * 0.52);
+      ctx.lineTo(r * 0.68, r * 0.48);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r * 0.68, r * 0.48);
+      ctx.lineTo(-r * 0.85, -r * 0.52);
+      ctx.closePath();
+      ctx.fillStyle = '#8e24aa';
+      ctx.fill();
+      ctx.lineWidth = 1.7;
+      ctx.strokeStyle = '#f3e5f5';
+      ctx.stroke();
+    } else if (itemId === 'aloe_regenerator') {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#2e7d32';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#a5d6a7';
+      ctx.stroke();
+      ctx.fillStyle = '#e8f5e9';
+      ctx.fillRect(-r * 0.16, -r * 0.52, r * 0.32, r * 1.04);
+      ctx.fillRect(-r * 0.52, -r * 0.16, r * 1.04, r * 0.32);
+    } else if (itemId === 'rocket_straw') {
+      ctx.rotate(-0.65);
+      drawRoundedRect(-r * 0.95, -r * 0.28, r * 1.9, r * 0.56, 3);
+      ctx.fillStyle = '#9ccc65';
+      ctx.fill();
+      ctx.fillStyle = '#ff7043';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, -r * 0.28);
+      ctx.lineTo(-r * 1.25, -r * 0.55);
+      ctx.lineTo(-r * 0.55, -r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.95, r * 0.28);
+      ctx.lineTo(-r * 1.25, r * 0.55);
+      ctx.lineTo(-r * 0.55, r * 0.28);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffd54f';
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawGearIcon(cx, cy, outerR, innerR, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = color;
+    const teeth = 8;
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const r = i % 2 === 0 ? outerR : outerR * 0.74;
+      const a = (i * Math.PI) / teeth;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+    ctx.fillStyle = '#1c0f08';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSettingsButton() {
+    const rect = uiLayout.settingsBtn;
+    ctx.save();
+    drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 10);
+    ctx.fillStyle = settingsOpen ? 'rgba(255, 213, 79, 0.28)' : 'rgba(20, 12, 6, 0.62)';
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = settingsOpen ? '#ffd54f' : 'rgba(255, 255, 255, 0.36)';
+    ctx.stroke();
+
+    drawGearIcon(rect.x + 17, rect.y + rect.h / 2, 7.5, 3, '#ffd54f');
+
+    ctx.font = `800 10.5px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('PENGATURAN', rect.x + 30, rect.y + rect.h / 2 + 3.5);
+    ctx.restore();
+  }
+
+  function renderSettingsModal() {
+    if (!settingsOpen) return;
+    updateSettingsModalLayout();
+
+    const w = logicalW;
+    const h = logicalH;
+    const modal = uiLayout.settingsModal;
+    const card = modal.card;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(12, 6, 3, 0.74)';
+    ctx.fillRect(0, 0, w, h);
+
+    drawRoundedRect(card.x, card.y, card.w, card.h, 18);
+    ctx.fillStyle = 'rgba(34, 19, 10, 0.96)';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#ffd54f';
+    ctx.stroke();
+
+    drawGearIcon(card.x + 24, card.y + 24, 8.5, 3.4, '#ffd54f');
+    ctx.font = `900 15px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText('PENGATURAN', card.x + 40, card.y + 29);
+
+    const cb = modal.closeBtn;
+    drawRoundedRect(cb.x, cb.y, cb.w, cb.h, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.fill();
+    ctx.font = `800 13px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('✕', cb.x + cb.w / 2, cb.y + 19);
+
+    for (const item of modal.items) {
+      drawRoundedRect(item.x, item.y, item.w, item.h, 10);
+      if (item.type === 'danger') {
+        ctx.fillStyle = 'rgba(211, 47, 47, 0.24)';
+        ctx.strokeStyle = 'rgba(255, 112, 67, 0.55)';
+      } else if (item.type === 'action') {
+        ctx.fillStyle = 'rgba(2, 136, 209, 0.22)';
+        ctx.strokeStyle = 'rgba(79, 195, 247, 0.45)';
+      } else {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+      }
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.font = `700 11.5px ${UI_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = item.type === 'danger' ? '#ffab91' : '#ffffff';
+      ctx.fillText(item.label, item.x + 12, item.y + item.h / 2 + 4);
+
+      const pillW = 86;
+      const pillH = 24;
+      const pillX = item.x + item.w - pillW - 8;
+      const pillY = item.y + (item.h - pillH) / 2;
+      drawRoundedRect(pillX, pillY, pillW, pillH, 7);
+
+      if (item.type === 'danger') {
+        ctx.fillStyle = '#d32f2f';
+      } else if (item.type === 'action') {
+        ctx.fillStyle = '#0288d1';
+      } else {
+        ctx.fillStyle = item.active ? '#059669' : 'rgba(255, 255, 255, 0.16)';
+      }
+      ctx.fill();
+
+      ctx.font = `800 10px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(item.value, pillX + pillW / 2, pillY + 15.5);
+    }
+
+    const db = modal.doneBtn;
+    drawRoundedRect(db.x, db.y, db.w, db.h, 11);
+    ctx.fillStyle = '#ffd54f';
+    ctx.fill();
+    ctx.font = `900 11.5px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#261206';
+    ctx.fillText(appMode === 'playing' ? 'LANJUTKAN' : 'TUTUP', db.x + db.w / 2, db.y + 21.5);
+
+    ctx.restore();
+  }
+
+  function renderShopModal() {
+    if (!shopOpen || !state) return;
+    updateShopModalLayout();
+
+    const w = logicalW;
+    const h = logicalH;
+    const sm = uiLayout.shopModal;
+    const card = sm.card;
+    const player = state.heroes[0];
+    if (!player) return;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 5, 2, 0.76)';
+    ctx.fillRect(0, 0, w, h);
+
+    drawRoundedRect(card.x, card.y, card.w, card.h, 18);
+    ctx.fillStyle = 'rgba(30, 16, 8, 0.97)';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#ffd54f';
+    ctx.stroke();
+
+    drawGoldCoinIcon(card.x + 24, card.y + 24, 9);
+    ctx.font = `900 14px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText(`TOKO ITEM  •  ${Math.floor(player.gold)} G`, card.x + 39, card.y + 29);
+
+    for (const pb of sm.presetBtns) {
+      const isAct = player.buildPreset === pb.id;
+      drawRoundedRect(pb.x, pb.y, pb.w, pb.h, 7);
+      ctx.fillStyle = isAct ? 'rgba(255, 213, 79, 0.28)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = isAct ? '#ffd54f' : 'rgba(255, 255, 255, 0.2)';
+      ctx.stroke();
+      ctx.font = `800 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = isAct ? '#ffd54f' : '#d7ccc8';
+      ctx.fillText(pb.label, pb.x + pb.w / 2, pb.y + 15.5);
+    }
+
+    const cb = sm.closeBtn;
+    drawRoundedRect(cb.x, cb.y, cb.w, cb.h, 8);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fill();
+    ctx.font = `800 13px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('✕', cb.x + cb.w / 2, cb.y + 19);
+
+    const bodyTop = card.y + 46;
+    const bodyH = card.h - 56;
+    const leftW = Math.round(card.w * 0.36);
+    const leftX = card.x + 12;
+
+    drawRoundedRect(leftX, bodyTop, leftW, bodyH, 12);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.stroke();
+
+    ctx.font = `800 10px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff59d';
+    ctx.fillText(`LV.${player.level || 1} • ${player.roleLabel}`, leftX + 10, bodyTop + 15);
+
+    const statRows = [
+      { k: 'Basic ATK', v: `${player.baseAtk + player.bonusAtk}`, c: '#ffb74d' },
+      { k: 'Jarak Serang', v: `${player.attackRange} px`, c: '#aed581' },
+      { k: 'Skill DMG', v: `${28 + player.bonusSkillDmg}`, c: '#4fc3f7' },
+      { k: 'Max HP', v: `${Math.round(player.maxHp)} (+${player.hpRegen}/s)`, c: '#81c784' },
+      { k: 'Speed / CDR', v: `${Math.round(player.speed)} / ${Math.round(player.cdr * 100)}%`, c: '#e0d6cc' }
+    ];
+    statRows.forEach((sr, idx) => {
+      const sy = bodyTop + 30 + idx * 16;
+      ctx.font = `600 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#bcaaa4';
+      ctx.fillText(sr.k, leftX + 10, sy);
+      ctx.font = `800 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'right';
+      ctx.fillStyle = sr.c;
+      ctx.fillText(sr.v, leftX + leftW - 10, sy);
+    });
+
+    ctx.font = `800 10px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff59d';
+    ctx.fillText(`SLOT ITEM (${player.items.length}/6)`, leftX + 10, sm.equippedSlots[0].y - 6);
+
+    for (const slot of sm.equippedSlots) {
+      const ownedId = player.items[slot.idx];
+      const isSelectedSlot = shopSelectedSlotIdx === slot.idx && Boolean(ownedId);
+      drawRoundedRect(slot.x, slot.y, slot.w, slot.h, 9);
+      ctx.fillStyle = isSelectedSlot
+        ? 'rgba(255, 213, 79, 0.22)'
+        : (ownedId ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.32)');
+      ctx.fill();
+      ctx.lineWidth = isSelectedSlot ? 1.6 : 1;
+      ctx.strokeStyle = isSelectedSlot
+        ? '#ffd54f'
+        : (ownedId ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 255, 255, 0.1)');
+      ctx.stroke();
+
+      if (ownedId) {
+        const it = ITEM_MAP[ownedId];
+        drawItemIcon(ownedId, slot.x + slot.w / 2, slot.y + slot.h * 0.4, 9);
+        ctx.font = `700 8px ${UI_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(it.shortName, slot.x + slot.w / 2, slot.y + slot.h - 4);
+      } else {
+        ctx.font = `700 9px ${UI_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.fillText(`${slot.idx + 1}`, slot.x + slot.w / 2, slot.y + slot.h / 2 + 3);
+      }
+    }
+
+    const sb = sm.sellBtn;
+    const hasSellTarget = shopSelectedSlotIdx >= 0 && shopSelectedSlotIdx < player.items.length;
+    drawRoundedRect(sb.x, sb.y, sb.w, sb.h, 8);
+    if (hasSellTarget) {
+      const sellItem = ITEM_MAP[player.items[shopSelectedSlotIdx]];
+      const refund = Math.round(sellItem.cost * GOLD_CONFIG.sellRefundRatio);
+      ctx.fillStyle = '#c62828';
+      ctx.fill();
+      ctx.font = `800 10px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`JUAL ${sellItem.shortName.toUpperCase()} (+${refund}G)`, sb.x + sb.w / 2, sb.y + sb.h / 2 + 3.5);
+    } else {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.fill();
+      ctx.font = `600 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.fillText('Ketuk slot item terpasang untuk menjual', sb.x + sb.w / 2, sb.y + sb.h / 2 + 3.5);
+    }
+
+    for (const tab of sm.catTabs) {
+      const active = shopCategory === tab.id;
+      drawRoundedRect(tab.x, tab.y, tab.w, tab.h, 8);
+      ctx.fillStyle = active ? '#0288d1' : 'rgba(255, 255, 255, 0.08)';
+      ctx.fill();
+      ctx.font = `800 10px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(tab.label, tab.x + tab.w / 2, tab.y + 15.5);
+    }
+
+    for (const ic of sm.itemCards) {
+      const it = ITEM_MAP[ic.itemId];
+      const check = canPurchaseItem(player, it.id);
+      const isSelected = shopSelectedItemId === it.id;
+
+      drawRoundedRect(ic.x, ic.y, ic.w, ic.h, 10);
+      ctx.fillStyle = isSelected
+        ? 'rgba(255, 213, 79, 0.2)'
+        : (check.ok ? 'rgba(5, 150, 105, 0.16)' : 'rgba(255, 255, 255, 0.06)');
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 1.8 : 1;
+      ctx.strokeStyle = isSelected
+        ? '#ffd54f'
+        : (check.ok ? 'rgba(52, 211, 153, 0.55)' : 'rgba(255, 255, 255, 0.16)');
+      ctx.stroke();
+
+      const iconR = Math.min(11, Math.round(ic.h * 0.27));
+      const iconX = ic.x + iconR + 10;
+      const iconY = ic.y + ic.h / 2;
+      drawItemIcon(it.id, iconX, iconY, iconR);
+
+      const textX = iconX + iconR + 9;
+      ctx.font = `800 10px ${UI_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(it.shortName.toUpperCase(), textX, ic.y + ic.h * 0.42);
+
+      ctx.font = `600 8.5px ${UI_FONT}`;
+      ctx.fillStyle = '#d7ccc8';
+      ctx.fillText(it.statLine, textX, ic.y + ic.h * 0.74);
+
+      ctx.font = `800 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'right';
+      if (check.reason === 'DIMILIKI') {
+        ctx.fillStyle = '#81d4fa';
+        ctx.fillText('OWNED', ic.x + ic.w - 8, ic.y + ic.h * 0.42);
+      } else {
+        ctx.fillStyle = check.ok ? '#6ee7b7' : '#ffd54f';
+        ctx.fillText(`${check.cost}G`, ic.x + ic.w - 8, ic.y + ic.h * 0.42);
+        if (check.isUpgrade) {
+          ctx.font = `700 7.5px ${UI_FONT}`;
+          ctx.fillStyle = '#fff59d';
+          ctx.fillText('UPGRADE', ic.x + ic.w - 8, ic.y + ic.h * 0.74);
+        }
+      }
+    }
+
+    const selItem = ITEM_MAP[shopSelectedItemId] || ITEM_CATALOG[0];
+    const selCheck = canPurchaseItem(player, selItem.id);
+    const rightX = sm.catTabs[0].x;
+    const detailY = sm.buyBtn.y;
+
+    ctx.font = `800 10.5px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = selItem.accent;
+    ctx.fillText(`${selItem.name} (Tier ${selItem.tier})`, rightX, detailY + 13);
+
+    ctx.font = `600 9.5px ${UI_FONT}`;
+    ctx.fillStyle = '#e0d6cc';
+    ctx.fillText(selItem.passiveDesc, rightX, detailY + 28);
+
+    const buyBtn = sm.buyBtn;
+    drawRoundedRect(buyBtn.x, buyBtn.y, buyBtn.w, buyBtn.h, 10);
+    ctx.fillStyle = selCheck.ok ? '#059669' : 'rgba(255, 255, 255, 0.14)';
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = selCheck.ok ? '#6ee7b7' : 'rgba(255, 255, 255, 0.25)';
+    ctx.stroke();
+
+    ctx.font = `900 10.5px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = selCheck.ok ? '#ffffff' : '#bcaaa4';
+    const buyLabel = selCheck.ok
+      ? `${selCheck.reason} • ${selCheck.cost}G`
+      : (selCheck.reason === 'DIMILIKI' ? 'SUDAH DIMILIKI' : `${selCheck.reason} (${selCheck.cost}G)`);
+    ctx.fillText(buyLabel, buyBtn.x + buyBtn.w / 2, buyBtn.y + buyBtn.h / 2 + 4);
+
+    ctx.restore();
+  }
+
+  function drawFlatBobaCharacter(cx, cy, radius, fillPrimary, fillSecondary, ringColor, angle = -0.25, showSplash = false) {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    if (showSplash) {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius + 16, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(223, 204, 99, 0.14)';
+      ctx.fill();
+
+      ctx.fillStyle = '#dfcc63';
+      const droplets = [
+        { x: -radius - 14, y: -radius * 0.55, r: 5 },
+        { x: radius + 15, y: -radius * 0.35, r: 4.5 },
+        { x: -radius - 10, y: radius * 0.65, r: 4 },
+        { x: radius + 12, y: radius * 0.6, r: 5.5 }
+      ];
+      for (const d of droplets) {
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius + 4, 0, Math.PI * 2);
+    ctx.fillStyle = ringColor;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fillStyle = fillPrimary;
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.68, 0, Math.PI * 2);
+    ctx.fillStyle = fillSecondary;
+    ctx.fill();
+
+    ctx.save();
+    ctx.rotate(angle);
+    ctx.fillStyle = '#fffde7';
+    ctx.fillRect(radius * 0.2, -radius * 0.17, radius + 10, radius * 0.34);
+
+    ctx.fillStyle = '#111111';
+    ctx.beginPath();
+    ctx.arc(radius * 0.34, -radius * 0.28, Math.max(2.2, radius * 0.11), 0, Math.PI * 2);
+    ctx.arc(radius * 0.34, radius * 0.28, Math.max(2.2, radius * 0.11), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function renderLobby() {
+    const w = logicalW;
+    const h = logicalH;
+    const t = lobbyState.time;
+    const selectedHero = HERO_ROSTER[lobbyState.selectedHeroIdx];
+
+    ctx.fillStyle = '#3b1908';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w * 0.42, 0);
+    ctx.lineTo(w * 0.26, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(2, 136, 209, 0.13)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(w, 0);
+    ctx.lineTo(w * 0.74, 0);
+    ctx.lineTo(w * 0.58, h);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(229, 57, 53, 0.13)';
+    ctx.fill();
+    ctx.restore();
+
+    const pearlColors = ['#6f3e18', '#52290e', '#8d5524'];
+    for (const p of lobbyState.pearls) {
+      const px = p.rx * w + Math.sin(t * 0.9 + p.phase) * 14;
+      const py = ((p.ry * h - t * p.speedY) % h + h) % h;
+      ctx.beginPath();
+      ctx.arc(px, py, p.radius, 0, Math.PI * 2);
+      ctx.fillStyle = pearlColors[p.tone];
+      ctx.fill();
+    }
+
+    drawSettingsButton();
+
+    const sc = uiLayout.lobbyShowcaseCard;
+    ctx.save();
+    drawRoundedRect(sc.x, sc.y, sc.w, sc.h, 18);
+    ctx.fillStyle = 'rgba(20, 10, 5, 0.66)';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(255, 213, 79, 0.45)';
+    ctx.stroke();
+
+    const pillW = Math.min(168, sc.w - 24);
+    drawRoundedRect(sc.x + sc.w / 2 - pillW / 2, sc.y + 12, pillW, 20, 10);
+    ctx.fillStyle = 'rgba(2, 136, 209, 0.35)';
+    ctx.fill();
+    ctx.font = `800 9px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#81d4fa';
+    ctx.fillText(selectedHero.tag, sc.x + sc.w / 2, sc.y + 25);
+
+    const bobOffset = Math.sin(t * 3.2) * 4;
+    const heroRadius = Math.max(26, Math.min(38, Math.round(sc.h * 0.135)));
+    const heroCenterY = sc.y + Math.round(sc.h * 0.34) + bobOffset;
+    drawFlatBobaCharacter(
+      sc.x + sc.w / 2,
+      heroCenterY,
+      heroRadius,
+      selectedHero.fillPrimary,
+      selectedHero.fillSecondary,
+      '#00b4ff',
+      -0.22 + Math.sin(t * 1.8) * 0.08,
+      true
+    );
+
+    const nameY = sc.y + Math.round(sc.h * 0.58);
+    ctx.font = `900 ${Math.max(15, Math.min(19, Math.round(sc.w * 0.072)))}px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    drawOutlinedText(selectedHero.name, sc.x + sc.w / 2, nameY, '#ffd54f', 'rgba(0,0,0,0.85)', 2.4);
+
+    ctx.font = `800 9.5px ${UI_FONT}`;
+    ctx.fillStyle = '#aed581';
+    ctx.fillText(
+      `TIPE: ${selectedHero.roleLabel}  •  JARAK SERANG: ${selectedHero.attackRange} px`,
+      sc.x + sc.w / 2,
+      nameY + 14
+    );
+
+    ctx.font = `600 9.5px ${UI_FONT}`;
+    ctx.fillStyle = '#e0d6cc';
+    ctx.fillText(selectedHero.desc, sc.x + sc.w / 2, nameY + 28);
+
+    const bBtn0 = uiLayout.lobbyBuildBtns[0];
+    ctx.font = `800 8.5px ${UI_FONT}`;
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText('REKOMENDASI BUILD ITEM', sc.x + sc.w / 2, bBtn0.y - 5);
+
+    for (const bBtn of uiLayout.lobbyBuildBtns) {
+      const active = lobbyState.selectedBuild === bBtn.id;
+      drawRoundedRect(bBtn.x, bBtn.y, bBtn.w, bBtn.h, 7);
+      ctx.fillStyle = active ? 'rgba(255, 213, 79, 0.25)' : 'rgba(255, 255, 255, 0.08)';
+      ctx.fill();
+      ctx.lineWidth = active ? 1.4 : 1;
+      ctx.strokeStyle = active ? '#ffd54f' : 'rgba(255, 255, 255, 0.2)';
+      ctx.stroke();
+
+      ctx.font = `800 8.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = active ? '#ffd54f' : '#ffffff';
+      ctx.fillText(bBtn.label, bBtn.x + bBtn.w / 2, bBtn.y + bBtn.h / 2 + 3);
+    }
+    ctx.restore();
+
+    const rightX = uiLayout.lobbyPlayBtn.x;
+    const rightW = uiLayout.lobbyPlayBtn.w;
+    const rightCenterX = rightX + rightW / 2;
+
+    ctx.save();
+    const titleSize = Math.max(24, Math.min(34, Math.round(sc.h * 0.11)));
+    ctx.font = `900 ${titleSize}px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    drawOutlinedText('BOBA LEGEND', rightX, sc.y + titleSize + 2, '#ffd54f', 'rgba(0, 0, 0, 0.9)', 3.5);
+
+    const titleTextW = ctx.measureText('BOBA LEGEND').width;
+    const badgeX = Math.min(rightX + rightW - 76, rightX + titleTextW + 12);
+    const badgeY = sc.y + 8;
+    drawRoundedRect(badgeX, badgeY, 76, 26, 8);
+    ctx.fillStyle = '#e53935';
+    ctx.fill();
+    ctx.font = `900 13px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('3v3 MOBA', badgeX + 38, badgeY + 18);
+
+    ctx.font = `600 11px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#d7ccc8';
+    ctx.fillText('Top: Archer (162) • Mid: Mage (145) • Bot: Tank (74) • Tower: 185/210', rightX, sc.y + titleSize + 20);
+    ctx.restore();
+
+    const heroCard0 = uiLayout.lobbyHeroCards[0];
+    ctx.save();
+    ctx.font = `800 10.5px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff59d';
+    ctx.fillText('1. PILIH RASA & TIPE HERO BOBA', rightX, heroCard0.y - 6);
+    ctx.restore();
+
+    uiLayout.lobbyHeroCards.forEach((card, idx) => {
+      const hero = HERO_ROSTER[idx];
+      const isSelected = lobbyState.selectedHeroIdx === idx;
+      ctx.save();
+      drawRoundedRect(card.x, card.y, card.w, card.h, 12);
+      ctx.fillStyle = isSelected ? 'rgba(255, 213, 79, 0.2)' : 'rgba(20, 10, 5, 0.56)';
+      ctx.fill();
+      ctx.lineWidth = isSelected ? 2 : 1;
+      ctx.strokeStyle = isSelected ? '#ffd54f' : 'rgba(255, 255, 255, 0.22)';
+      ctx.stroke();
+
+      const miniR = Math.min(13, Math.round(card.h * 0.23));
+      const iconX = card.x + miniR + 10;
+      const iconY = card.y + card.h / 2;
+      drawFlatBobaCharacter(
+        iconX,
+        iconY,
+        miniR,
+        hero.fillPrimary,
+        hero.fillSecondary,
+        isSelected ? '#ffd54f' : '#29b6f6',
+        -0.2,
+        false
+      );
+
+      const textX = iconX + miniR + 8;
+      ctx.font = `800 10px ${UI_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isSelected ? '#ffffff' : '#e0d6cc';
+      ctx.fillText(hero.name, textX, card.y + card.h * 0.36);
+
+      ctx.font = `700 8.5px ${UI_FONT}`;
+      ctx.fillStyle = isSelected ? '#ffd54f' : '#90caf9';
+      ctx.fillText(`${hero.defaultLane.toUpperCase()} • ${hero.roleLabel}`, textX, card.y + card.h * 0.61);
+
+      ctx.font = `600 8px ${UI_FONT}`;
+      ctx.fillStyle = '#aed581';
+      ctx.fillText(`Range: ${hero.attackRange} px`, textX, card.y + card.h * 0.83);
+      ctx.restore();
+    });
+
+    const laneBtn0 = uiLayout.lobbyLaneBtns[0];
+    ctx.save();
+    ctx.font = `800 10.5px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff59d';
+    ctx.fillText('2. PILIH JALUR PERTEMPURAN (LANE)', rightX, laneBtn0.y - 6);
+    ctx.restore();
+
+    uiLayout.lobbyLaneBtns.forEach((btn, idx) => {
+      const laneOpt = LANE_OPTIONS[idx];
+      const active = lobbyState.selectedLane === laneOpt.id;
+      ctx.save();
+      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, 10);
+      ctx.fillStyle = active ? 'rgba(2, 136, 209, 0.72)' : 'rgba(20, 10, 5, 0.56)';
+      ctx.fill();
+      ctx.lineWidth = active ? 1.8 : 1;
+      ctx.strokeStyle = active ? '#4fc3f7' : 'rgba(255, 255, 255, 0.22)';
+      ctx.stroke();
+
+      ctx.font = `800 10.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`${laneOpt.label} (${laneOpt.sub})`, btn.x + btn.w / 2, btn.y + btn.h / 2 + 4);
+      ctx.restore();
+    });
+
+    const pb = uiLayout.lobbyPlayBtn;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4.5);
+    ctx.save();
+    drawRoundedRect(pb.x, pb.y, pb.w, pb.h, 14);
+    ctx.fillStyle = '#059669';
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = pulse > 0.5 ? '#6ee7b7' : '#34d399';
+    ctx.stroke();
+
+    ctx.font = `900 ${Math.max(15, Math.min(18, Math.round(pb.h * 0.36)))}px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    drawOutlinedText(
+      `MULAI PERTANDINGAN 3v3  ▶`,
+      rightCenterX,
+      pb.y + pb.h / 2 + 6,
+      '#ffffff',
+      'rgba(0, 0, 0, 0.55)',
+      2.2
+    );
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = `600 10px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.fillText('Tekan ENTER / SPACE atau ketuk MULAI PERTANDINGAN untuk masuk ke arena', w / 2, h - 12);
+    ctx.restore();
+
+    renderSettingsModal();
   }
 
   function drawCapsulePath(ctxRef, halfW, radius) {
@@ -1993,7 +4583,7 @@
 
     ctx.save();
     ctx.shadowColor = 'rgba(16, 185, 129, 0.35)';
-    ctx.shadowBlur = 36;
+    ctx.shadowBlur = 42;
     drawCapsulePath(ctx, sw, r);
     ctx.fillStyle = '#057a55';
     ctx.fill();
@@ -2001,15 +4591,15 @@
 
     drawCapsulePath(ctx, sw, r - 6);
     ctx.strokeStyle = '#046c4e';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 12;
     ctx.stroke();
 
     ctx.save();
     drawCapsulePath(ctx, sw, r - 2);
     ctx.clip();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-    for (let gx = -900; gx <= 900; gx += 120) {
-      ctx.fillRect(gx, -420, 60, 840);
+    for (let gx = -1600; gx <= 1600; gx += 150) {
+      ctx.fillRect(gx, -740, 75, 1480);
     }
 
     ctx.strokeStyle = '#dfcc63';
@@ -2028,7 +4618,7 @@
     }
 
     ctx.strokeStyle = 'rgba(255, 249, 196, 0.35)';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     for (const laneName of ['top', 'mid', 'bot']) {
       const pts = LANE_PATHS[laneName];
       ctx.beginPath();
@@ -2040,18 +4630,18 @@
     }
 
     ctx.beginPath();
-    ctx.arc(-690, 0, 74, 0, Math.PI * 2);
+    ctx.arc(-ARENA.baseOffsetX, 0, 96, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(125, 211, 252, 0.7)';
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.arc(690, 0, 74, 0, Math.PI * 2);
+    ctx.arc(ARENA.baseOffsetX, 0, 96, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(248, 113, 113, 0.35)';
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.strokeStyle = 'rgba(252, 165, 165, 0.7)';
     ctx.stroke();
 
@@ -2146,7 +4736,7 @@
         ctx.stroke();
       }
 
-      const barW = t.tier === 3 ? 54 : 38;
+      const barW = t.tier === 3 ? 58 : 42;
       const barH = 5;
       const barY = -33 * s;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
@@ -2270,8 +4860,49 @@
       ctx.save();
       ctx.translate(h.x, h.y);
 
+      if (h.isPlayer) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, h.attackRange, 0, Math.PI * 2);
+        ctx.strokeStyle = h.atkAnim > 0
+          ? 'rgba(255, 245, 157, 0.42)'
+          : 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = h.atkAnim > 0 ? 1.6 : 1.1;
+        ctx.setLineDash([6, 6]);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (h.inBush) {
         ctx.globalAlpha = 0.58;
+      }
+
+      if ((h.shield || 0) > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 9, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(128, 222, 234, 0.16)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(128, 222, 234, 0.9)';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+
+      if (h.stunTimer > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 13, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 224, 130, 0.95)';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (h.slowTimer > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 6, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(128, 222, 234, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
 
       ctx.beginPath();
@@ -2279,12 +4910,12 @@
       ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.fill();
 
-      if (h.atkAnim > 0) {
+      if (h.atkAnim > 0 && h.attackType === 'melee') {
         const progress = 1 - h.atkAnim / 0.2;
         ctx.save();
         ctx.rotate(h.angle);
         ctx.beginPath();
-        ctx.arc(0, 0, h.radius + 32, -0.95 + progress * 0.4, 0.95);
+        ctx.arc(0, 0, h.attackRange - 6, -0.95 + progress * 0.4, 0.95);
         ctx.strokeStyle = h.team === 'blue' ? 'rgba(129, 212, 250, 0.85)' : 'rgba(255, 138, 128, 0.85)';
         ctx.lineWidth = 7 * (1 - progress * 0.5);
         ctx.lineCap = 'round';
@@ -2319,20 +4950,43 @@
       ctx.restore();
 
       ctx.globalAlpha = 1.0;
-      const barW = 34;
+      const barW = 36;
       const barH = 4.5;
-      const barY = -h.radius - 11;
+      const barY = -h.radius - 13;
+      const nameY = barY - 11;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
       ctx.fillRect(-barW / 2, barY, barW, barH);
       ctx.fillStyle = h.team === 'blue' ? '#29b6f6' : '#ff5252';
       ctx.fillRect(-barW / 2 + 1, barY + 1, (barW - 2) * (h.hp / h.maxHp), barH - 2);
+
+      ctx.font = `800 8.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      drawOutlinedText(
+        `Lv.${h.level || 1}`,
+        -barW / 2 - 11,
+        barY + 4,
+        '#ffd54f',
+        'rgba(0, 0, 0, 0.85)',
+        2.2
+      );
+
+      if (h.items.length > 0) {
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath();
+        ctx.arc(barW / 2 + 6, barY + 2, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = `900 7.5px ${UI_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#261206';
+        ctx.fillText(String(h.items.length), barW / 2 + 6, barY + 4.5);
+      }
 
       ctx.font = `700 10px ${UI_FONT}`;
       ctx.textAlign = 'center';
       drawOutlinedText(
         h.inBush ? `${h.name} (HIDDEN)` : h.name,
         0,
-        barY - 3,
+        nameY,
         h.isPlayer ? '#fff59d' : '#ffffff',
         'rgba(0, 0, 0, 0.85)',
         2.4
@@ -2343,24 +4997,74 @@
   }
 
   function renderProjectilesAndEffects() {
+    if (Array.isArray(state.ultZones)) {
+      for (const z of state.ultZones) {
+        const ratio = Math.max(0, z.life / z.maxLife);
+        ctx.save();
+        ctx.translate(z.x, z.y);
+        ctx.globalAlpha = ratio;
+        ctx.beginPath();
+        ctx.arc(0, 0, z.radius * (1.08 - ratio * 0.12), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 213, 79, 0.22)';
+        ctx.fill();
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#ffd54f';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, z.radius * 0.45 * ratio, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     for (const p of state.projectiles) {
       ctx.save();
       ctx.translate(p.x, p.y);
       if (p.kind === 'boba_shot') {
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 2, 0, Math.PI * 2);
-        ctx.fillStyle = p.team === 'blue' ? 'rgba(79, 195, 247, 0.45)' : 'rgba(255, 82, 82, 0.45)';
+        ctx.arc(0, 0, p.radius + 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = p.chilled
+          ? 'rgba(128, 222, 234, 0.55)'
+          : (p.team === 'blue' ? 'rgba(79, 195, 247, 0.45)' : 'rgba(255, 82, 82, 0.45)');
         ctx.fill();
 
         ctx.beginPath();
         ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-        ctx.fillStyle = '#261409';
+        ctx.fillStyle = p.chilled ? '#006064' : '#261409';
         ctx.fill();
 
         ctx.beginPath();
         ctx.arc(-2.5, -2.5, 2.2, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
         ctx.fill();
+      } else if (p.kind === 'basic_shot') {
+        const ang = Math.atan2(p.vy, p.vx);
+        ctx.rotate(ang);
+        if (p.subRole === 'archer') {
+          ctx.fillStyle = p.team === 'blue' ? '#aed581' : '#ffab91';
+          ctx.beginPath();
+          ctx.moveTo(9, 0);
+          ctx.lineTo(-5, -4);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-5, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius + 2, 0, Math.PI * 2);
+          ctx.fillStyle = p.team === 'blue' ? 'rgba(255, 213, 79, 0.45)' : 'rgba(255, 112, 67, 0.45)';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+          ctx.fillStyle = p.team === 'blue' ? '#ffb74d' : '#ff5252';
+          ctx.fill();
+        }
       } else if (p.kind === 'minion_shot') {
         ctx.beginPath();
         ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
@@ -2395,20 +5099,126 @@
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 10. HUD, LIVE MINIMAP, VIRTUAL CONTROLS & OVERLAYS
-  // --------------------------------------------------------------------------
-  function drawRoundedRect(x, y, w, h, r) {
+  function renderManualSkillAimWorld() {
+    if (!skillAimState.active || !state || state.gameOver) return;
+    const player = state.heroes[0];
+    if (!player || !player.alive) return;
+
+    const isUlt = skillAimState.slot === 's3';
+    const isCancel = skillAimState.cancelActive;
+
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    if (isUlt) {
+      const maxRange = SKILL_ULT_RANGE;
+      ctx.beginPath();
+      ctx.arc(0, 0, maxRange, 0, Math.PI * 2);
+      ctx.strokeStyle = isCancel
+        ? 'rgba(248, 113, 113, 0.38)'
+        : 'rgba(255, 213, 79, 0.36)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([7, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const rawDragDist = Math.hypot(
+        skillAimState.currX - skillAimState.originX,
+        skillAimState.currY - skillAimState.originY
+      );
+      const castDist = Math.min(
+        maxRange,
+        Math.max(95, (rawDragDist / (uiLayout.joyRadius * 1.4)) * maxRange)
+      );
+      const lx = Math.cos(skillAimState.angle) * castDist;
+      const ly = Math.sin(skillAimState.angle) * castDist;
+
+      ctx.beginPath();
+      ctx.arc(lx, ly, ULT_CONFIG.radius, 0, Math.PI * 2);
+      ctx.fillStyle = isCancel
+        ? 'rgba(239, 68, 68, 0.22)'
+        : 'rgba(255, 213, 79, 0.24)';
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isCancel ? '#f87171' : '#ffd54f';
+      ctx.stroke();
+
+      ctx.restore();
+      return;
+    }
+
+    const isShot = skillAimState.slot === 's1';
+    const maxRange = isShot ? SKILL_SHOT_RANGE : SKILL_DASH_RANGE;
+    const halfWidth = isShot ? 8 : player.radius * 0.75;
+
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    ctx.arc(0, 0, maxRange, 0, Math.PI * 2);
+    ctx.strokeStyle = isCancel
+      ? 'rgba(248, 113, 113, 0.35)'
+      : 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([7, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.rotate(skillAimState.angle);
+    ctx.fillStyle = isCancel
+      ? 'rgba(239, 68, 68, 0.24)'
+      : (isShot ? 'rgba(79, 195, 247, 0.28)' : 'rgba(129, 199, 132, 0.28)');
+    ctx.strokeStyle = isCancel
+      ? '#f87171'
+      : (isShot ? '#81d4fa' : '#a5d6a7');
+    ctx.lineWidth = 2;
+
+    const arrowTip = maxRange;
+    const headBase = Math.max(24, maxRange - 18);
+
+    ctx.beginPath();
+    ctx.moveTo(player.radius + 4, -halfWidth);
+    ctx.lineTo(headBase, -halfWidth);
+    ctx.lineTo(headBase, -halfWidth - 9);
+    ctx.lineTo(arrowTip, 0);
+    ctx.lineTo(headBase, halfWidth + 9);
+    ctx.lineTo(headBase, halfWidth);
+    ctx.lineTo(player.radius + 4, halfWidth);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
   }
 
+  function renderManualSkillAimHUD() {
+    if (!skillAimState.active || !state || state.gameOver) return;
+    const cancelBtn = getAimCancelButton();
+    const isCancel = skillAimState.cancelActive;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cancelBtn.x, cancelBtn.y, cancelBtn.r, 0, Math.PI * 2);
+    ctx.fillStyle = isCancel ? 'rgba(220, 38, 38, 0.92)' : 'rgba(20, 12, 8, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isCancel ? '#ffffff' : 'rgba(255, 255, 255, 0.55)';
+    ctx.stroke();
+
+    ctx.font = `800 ${Math.max(9.5, Math.round(cancelBtn.r * 0.42))}px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('BATAL', cancelBtn.x, cancelBtn.y + 3.5);
+    ctx.restore();
+  }
+
+  // --------------------------------------------------------------------------
+  // 11. HUD, LIVE MINIMAP, GOLD & SHOP BAR, VIRTUAL CONTROLS & MODALS
+  // --------------------------------------------------------------------------
   function renderHUD() {
+    if (!state) return;
     const w = logicalW;
     const h = logicalH;
     const player = state.heroes[0];
+    if (!player) return;
 
-    // 1. Top-Center Scoreboard Bar
     const barW = 232;
     const barH = 44;
     const barX = w / 2 - barW / 2;
@@ -2443,7 +5253,6 @@
     drawOutlinedText(String(state.redKills), barX + barW - 42, barY + 30, '#ff6b6b', 'rgba(0,0,0,0.75)', 2.5);
     ctx.restore();
 
-    // 2. Top-Left Live Minimap
     const mmW = 156;
     const mmH = 78;
     const mmX = 14;
@@ -2456,8 +5265,10 @@
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
     ctx.stroke();
 
-    const mapScaleX = (mmW - 18) / 1690;
-    const mapScaleY = (mmH - 14) / 770;
+    const worldFullW = (ARENA.straightHalfW + ARENA.capRadius) * 2;
+    const worldFullH = ARENA.capRadius * 2;
+    const mapScaleX = (mmW - 18) / worldFullW;
+    const mapScaleY = (mmH - 14) / worldFullH;
     const mmCx = mmX + mmW / 2;
     const mmCy = mmY + mmH / 2;
 
@@ -2471,7 +5282,7 @@
     ctx.fill();
 
     ctx.strokeStyle = '#dfcc63';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.0;
     for (const laneName of ['top', 'mid', 'bot']) {
       const pts = LANE_PATHS[laneName];
       ctx.beginPath();
@@ -2485,37 +5296,115 @@
     for (const t of state.turrets) {
       if (!t.alive) continue;
       ctx.fillStyle = t.team === 'blue' ? '#29b6f6' : '#ff5252';
-      const sz = t.tier === 3 ? 4.5 : 3;
+      const sz = t.tier === 3 ? 4.2 : 2.8;
       ctx.fillRect(t.x * mapScaleX - sz / 2, t.y * mapScaleY - sz / 2, sz, sz);
     }
 
     for (const m of state.minions) {
       if (!m.alive) continue;
       ctx.fillStyle = m.team === 'blue' ? '#4fc3f7' : '#ff8a80';
-      ctx.fillRect(m.x * mapScaleX - 1, m.y * mapScaleY - 1, 2, 2);
+      ctx.fillRect(m.x * mapScaleX - 0.9, m.y * mapScaleY - 0.9, 1.8, 1.8);
     }
 
     for (const hero of state.heroes) {
       if (!hero.alive || !isHeroVisibleToTeam(hero, 'blue')) continue;
       ctx.beginPath();
-      ctx.arc(hero.x * mapScaleX, hero.y * mapScaleY, hero.isPlayer ? 3.5 : 2.6, 0, Math.PI * 2);
+      ctx.arc(hero.x * mapScaleX, hero.y * mapScaleY, hero.isPlayer ? 3.2 : 2.4, 0, Math.PI * 2);
       ctx.fillStyle = hero.isPlayer ? '#fff59d' : (hero.team === 'blue' ? '#81d4fa' : '#ff8a80');
       ctx.fill();
     }
     ctx.restore();
 
-    // 3. Top-Right Utility Buttons (Fullscreen, Zoom, SFX, Restart)
-    drawUtilityButton(uiLayout.fsBtn, isFullscreenActive() ? 'FS: ON' : 'FS: OFF', isFullscreenActive());
-    drawUtilityButton(uiLayout.zoomBtn, state.camera.wideZoom ? 'ZOOM: WIDE' : 'ZOOM: NORM', false);
-    drawUtilityButton(uiLayout.muteBtn, sfx.muted ? 'SFX: OFF' : 'SFX: ON', false);
-    drawUtilityButton(uiLayout.resetBtn, 'RESTART', false);
+    const gs = uiLayout.goldShopBar;
+    ctx.save();
+    drawRoundedRect(gs.x, gs.y, gs.w, gs.h, 9);
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.68)';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255, 213, 79, 0.5)';
+    ctx.stroke();
 
-    // 4. Announcer Banner
+    drawGoldCoinIcon(gs.x + 14, gs.y + gs.h / 2, 7.5);
+    ctx.font = `900 11.5px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffd54f';
+    ctx.fillText(`${Math.floor(player.gold)} G`, gs.x + 26, gs.y + gs.h / 2 + 4);
+
+    const shopPillW = 62;
+    const shopPillX = gs.x + gs.w - shopPillW - 3;
+    const shopPillY = gs.y + 3;
+    const shopPillH = gs.h - 6;
+    drawRoundedRect(shopPillX, shopPillY, shopPillW, shopPillH, 7);
+    ctx.fillStyle = '#d97706';
+    ctx.fill();
+    ctx.font = `900 9.5px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('TOKO [B]', shopPillX + shopPillW / 2, shopPillY + shopPillH / 2 + 3.5);
+    ctx.restore();
+
+    const qb = uiLayout.quickBuyBtn;
+    const rec = getNextRecommendedItem(player);
+    ctx.save();
+    drawRoundedRect(qb.x, qb.y, qb.w, qb.h, 9);
+    if (rec && rec.affordable) {
+      ctx.fillStyle = 'rgba(5, 150, 105, 0.82)';
+      ctx.strokeStyle = '#6ee7b7';
+      ctx.lineWidth = 1.5;
+    } else {
+      ctx.fillStyle = 'rgba(20, 12, 6, 0.62)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.lineWidth = 1.1;
+    }
+    ctx.fill();
+    ctx.stroke();
+
+    if (rec) {
+      drawItemIcon(rec.item.id, qb.x + 17, qb.y + qb.h / 2, 9.5);
+      ctx.font = `800 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(rec.item.shortName.toUpperCase(), qb.x + 33, qb.y + 14);
+
+      ctx.font = `700 8.5px ${UI_FONT}`;
+      ctx.fillStyle = rec.affordable ? '#fff59d' : '#ffd54f';
+      const actionTag = rec.affordable ? (rec.isUpgrade ? 'UPGRADE' : 'BELI [G]') : 'NEXT';
+      ctx.fillText(`${actionTag} • ${rec.cost}G`, qb.x + 33, qb.y + 26);
+    } else {
+      ctx.font = `800 9.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#6ee7b7';
+      ctx.fillText('FULL BUILD COMPLETE!', qb.x + qb.w / 2, qb.y + qb.h / 2 + 3.5);
+    }
+    ctx.restore();
+
+    const mb = uiLayout.miniBuildBar;
+    ctx.save();
+    drawRoundedRect(mb.x, mb.y, mb.w, mb.h, 7);
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.56)';
+    ctx.fill();
+    const slotW = (mb.w - 14) / 6;
+    for (let i = 0; i < 6; i++) {
+      const sx = mb.x + 4 + i * (slotW + 1.2);
+      const sy = mb.y + 2.5;
+      const sh = mb.h - 5;
+      drawRoundedRect(sx, sy, slotW, sh, 4);
+      const itemId = player.items[i];
+      ctx.fillStyle = itemId ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.04)';
+      ctx.fill();
+      if (itemId) {
+        drawItemIcon(itemId, sx + slotW / 2, sy + sh / 2, 5.5);
+      }
+    }
+    ctx.restore();
+
+    drawSettingsButton();
+
     if (state.announcer.timer > 0) {
       const alpha = Math.min(1, state.announcer.timer * 2.5);
       ctx.save();
       ctx.globalAlpha = alpha;
-      const bW = Math.min(400, w - 340);
+      const bW = Math.min(410, w - 340);
       const bH = 50;
       const bX = w / 2 - bW / 2;
       const bY = 66;
@@ -2537,7 +5426,6 @@
       ctx.restore();
     }
 
-    // 5. Player Respawn Overlay
     if (!player.alive && !state.gameOver) {
       ctx.save();
       drawRoundedRect(w / 2 - 135, h / 2 - 30, 270, 60, 16);
@@ -2557,7 +5445,6 @@
       ctx.restore();
     }
 
-    // 6. Virtual Analog Joystick (Bottom-Left)
     const jx = touchState.joyId !== null ? touchState.joyOriginX : uiLayout.joyBaseX;
     const jy = touchState.joyId !== null ? touchState.joyOriginY : uiLayout.joyBaseY;
     const jr = uiLayout.joyRadius;
@@ -2579,43 +5466,72 @@
     ctx.fill();
     ctx.restore();
 
-    // 7. Action & Skill Buttons (Bottom-Right)
     drawActionButton(uiLayout.atkBtn, player.atkCooldown, player.atkMaxCd, '#ffd54f', 'SPACE');
-    drawActionButton(uiLayout.s1Btn, player.s1Cooldown, player.s1MaxCd, '#4fc3f7', 'Q');
-    drawActionButton(uiLayout.s2Btn, player.s2Cooldown, player.s2MaxCd, '#81c784', 'E');
+    drawActionButton(
+      uiLayout.s1Btn,
+      player.s1Cooldown,
+      player.s1MaxCd,
+      '#4fc3f7',
+      'Q',
+      skillAimState.active && skillAimState.slot === 's1'
+    );
+    drawActionButton(
+      uiLayout.s2Btn,
+      player.s2Cooldown,
+      player.s2MaxCd,
+      '#81c784',
+      'E',
+      skillAimState.active && skillAimState.slot === 's2'
+    );
 
-    // Fullscreen & Landscape quick-activation pill when not yet fullscreen
-    if (!isFullscreenActive() && !manualFullscreenOff && !state.gameOver) {
-      const fb = uiLayout.fsBannerBtn;
+    const ultLocked = (player.level || 1) < ULT_CONFIG.unlockLevel;
+    if (ultLocked) {
+      const b3 = uiLayout.s3Btn;
       ctx.save();
-      drawRoundedRect(fb.x, fb.y, fb.w, fb.h, 15);
-      ctx.fillStyle = 'rgba(20, 12, 6, 0.72)';
+      ctx.beginPath();
+      ctx.arc(b3.x, b3.y, b3.r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.72)';
       ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 213, 79, 0.35)';
       ctx.stroke();
 
-      ctx.font = `700 11px ${UI_FONT}`;
+      ctx.font = `800 10px ${UI_FONT}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ffd54f';
-      ctx.fillText('TAP LAYAR UNTUK FULLSCREEN & LANDSCAPE', fb.x + fb.w / 2, fb.y + 19);
+      ctx.fillText('ULT', b3.x, b3.y - 2);
+      ctx.font = `700 8.5px ${UI_FONT}`;
+      ctx.fillStyle = '#ffab91';
+      ctx.fillText(`LV.${ULT_CONFIG.unlockLevel}`, b3.x, b3.y + 11);
       ctx.restore();
+    } else {
+      drawActionButton(
+        uiLayout.s3Btn,
+        player.ultCooldown,
+        player.ultMaxCd,
+        '#ffd54f',
+        'R',
+        skillAimState.active && skillAimState.slot === 's3'
+      );
     }
 
     ctx.save();
     ctx.font = `600 10px ${UI_FONT}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.fillText('WASD / Analog: Move  •  SPACE / ATK: Slash  •  Q / SHOT: Boba Pearl  •  E / DASH: Straw Dash', w / 2, h - 10);
+    ctx.fillText(
+      `Lv.${player.level || 1} • ${player.roleLabel} (Range ${player.attackRange})  •  WASD: Move  •  SPACE: ATK  •  Q/E/R: Skills  •  B: Toko`,
+      w / 2,
+      h - 10
+    );
     ctx.restore();
 
-    // 8. Victory / Defeat Modal
     if (state.gameOver) {
       ctx.save();
       ctx.fillStyle = 'rgba(15, 8, 4, 0.72)';
       ctx.fillRect(0, 0, w, h);
 
-      const cardW = 340;
+      const cardW = 356;
       const cardH = 230;
       const cx = w / 2 - cardW / 2;
       const cy = h / 2 - cardH / 2;
@@ -2638,48 +5554,48 @@
       ctx.font = `600 13px ${UI_FONT}`;
       ctx.fillStyle = '#d7ccc8';
       ctx.fillText(
-        `Your K/D: ${player.kills} / ${player.deaths}   •   Time: ${clockStr}`,
+        `Lv.${player.level || 1} • K/D: ${player.kills} / ${player.deaths}  •  Gold: ${Math.floor(player.gold)}G  •  ${clockStr}`,
         w / 2,
         cy + 118
       );
 
       const btn = uiLayout.playAgainBtn;
-      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, 24);
+      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, 23);
       ctx.fillStyle = state.winner === 'blue' ? '#0288d1' : '#d32f2f';
       ctx.fill();
-      ctx.font = `800 15px ${UI_FONT}`;
+      ctx.font = `800 14px ${UI_FONT}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText('PLAY AGAIN', btn.x + btn.w / 2, btn.y + 30);
+      ctx.fillText('PLAY AGAIN', btn.x + btn.w / 2, btn.y + 28);
+
+      const lBtn = uiLayout.modalLobbyBtn;
+      drawRoundedRect(lBtn.x, lBtn.y, lBtn.w, lBtn.h, 23);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.stroke();
+      ctx.font = `800 14px ${UI_FONT}`;
+      ctx.fillStyle = '#ffd54f';
+      ctx.fillText('LOBBY', lBtn.x + lBtn.w / 2, lBtn.y + 28);
       ctx.restore();
     }
+
+    renderShopModal();
+    renderSettingsModal();
   }
 
-  function drawUtilityButton(rect, label, highlight = false) {
-    ctx.save();
-    drawRoundedRect(rect.x, rect.y, rect.w, rect.h, 8);
-    ctx.fillStyle = highlight ? 'rgba(2, 136, 209, 0.55)' : 'rgba(20, 12, 6, 0.44)';
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = highlight ? '#4fc3f7' : 'rgba(255, 255, 255, 0.34)';
-    ctx.stroke();
-
-    ctx.font = `700 10px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(label, rect.x + rect.w / 2, rect.y + rect.h / 2 + 3.5);
-    ctx.restore();
-  }
-
-  function drawActionButton(btn, cd, maxCd, accentColor, hotkey) {
+  function drawActionButton(btn, cd, maxCd, accentColor, hotkey, isAiming = false) {
     ctx.save();
     const ready = cd <= 0;
 
     ctx.beginPath();
     ctx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2);
-    ctx.fillStyle = ready ? 'rgba(255, 255, 255, 0.22)' : 'rgba(20, 12, 8, 0.58)';
+    ctx.fillStyle = isAiming
+      ? 'rgba(255, 245, 157, 0.34)'
+      : (ready ? 'rgba(255, 255, 255, 0.22)' : 'rgba(20, 12, 8, 0.58)');
     ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = ready ? accentColor : 'rgba(255, 255, 255, 0.25)';
+    ctx.lineWidth = isAiming ? 2.8 : 2.2;
+    ctx.strokeStyle = isAiming ? '#fff59d' : (ready ? accentColor : 'rgba(255, 255, 255, 0.25)');
     ctx.stroke();
 
     if (!ready && maxCd > 0) {
@@ -2716,10 +5632,22 @@
     ctx.scale(dpr, dpr);
     ctx.imageSmoothingEnabled = true;
 
-    // Auto-rotate 90 degrees into Landscape when device/WebView is held vertically
     if (isRotatedPortrait) {
       ctx.translate(viewW, 0);
       ctx.rotate(Math.PI / 2);
+    }
+
+    if (appMode === 'lobby') {
+      renderLobby();
+      ctx.restore();
+      return;
+    }
+
+    if (!state || !state.camera) {
+      ctx.fillStyle = '#3b1908';
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+      return;
     }
 
     ctx.fillStyle = '#4c210b';
@@ -2739,25 +5667,30 @@
     renderHeroes();
     renderBushes();
     renderProjectilesAndEffects();
+    renderManualSkillAimWorld();
 
     ctx.restore();
 
     renderHUD();
+    renderManualSkillAimHUD();
 
     ctx.restore();
   }
 
   // --------------------------------------------------------------------------
-  // 11. BOOTSTRAP & FIXED-CAP DELTA TIME LOOP
+  // 12. BOOTSTRAP & FIXED-CAP DELTA TIME LOOP
   // --------------------------------------------------------------------------
-  initGame();
   let lastTime = performance.now();
 
   function loop(now) {
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
-    update(dt);
-    render();
+    try {
+      update(dt);
+      render();
+    } catch (err) {
+      console.error('BOBA LEGEND loop error:', err);
+    }
     requestAnimationFrame(loop);
   }
 
