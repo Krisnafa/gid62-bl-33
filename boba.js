@@ -284,6 +284,22 @@
         this.playTone(f, f * 0.96, 0.32, 'sawtooth', 0.13, i * 0.15);
       });
     }
+
+    recallStart() {
+      this.playTone(392.0, 587.33, 0.18, 'sine', 0.12, 0);
+      this.playTone(587.33, 783.99, 0.22, 'triangle', 0.1, 0.08);
+    }
+
+    recallComplete() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        this.playTone(f, f * 1.04, 0.16, 'sine', 0.14, i * 0.05);
+      });
+    }
+
+    regenSkill() {
+      this.playTone(440, 660, 0.14, 'sine', 0.13, 0);
+      this.playTone(660, 880, 0.18, 'triangle', 0.12, 0.06);
+    }
   }
 
   const sfx = new SoundSynth();
@@ -949,23 +965,35 @@
 
   function createTurrets() {
     return [
-      // --- BLUE TEAM (Left) ---
+      // --- BLUE TEAM (Left: 3 Tower per Lane + Base = 10 Turrets) ---
       { id: 'b_base', team: 'blue', lane: 'base', tier: 3, x: -1300, y: 0, hp: 620, maxHp: 620, radius: 40, dangerRadius: 210, prereq: ['b_top_in', 'b_mid_in', 'b_bot_in'], anyPrereq: true },
-      { id: 'b_top_out', team: 'blue', lane: 'top', tier: 1, x: -775, y: -575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
-      { id: 'b_top_in', team: 'blue', lane: 'top', tier: 2, x: -1025, y: -315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_top_out'] },
-      { id: 'b_mid_out', team: 'blue', lane: 'mid', tier: 1, x: -620, y: 0, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
-      { id: 'b_mid_in', team: 'blue', lane: 'mid', tier: 2, x: -1055, y: 0, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_mid_out'] },
-      { id: 'b_bot_out', team: 'blue', lane: 'bot', tier: 1, x: -775, y: 575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
-      { id: 'b_bot_in', team: 'blue', lane: 'bot', tier: 2, x: -1025, y: 315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_bot_out'] },
 
-      // --- RED TEAM (Right) ---
+      { id: 'b_top_out', team: 'blue', lane: 'top', tier: 1, x: -560, y: -575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'b_top_mid', team: 'blue', lane: 'top', tier: 2, x: -835, y: -515, hp: 305, maxHp: 305, radius: 25.5, dangerRadius: 185, prereq: ['b_top_out'] },
+      { id: 'b_top_in', team: 'blue', lane: 'top', tier: 2, x: -1055, y: -265, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_top_mid'] },
+
+      { id: 'b_mid_out', team: 'blue', lane: 'mid', tier: 1, x: -470, y: 0, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'b_mid_mid', team: 'blue', lane: 'mid', tier: 2, x: -785, y: 0, hp: 305, maxHp: 305, radius: 25.5, dangerRadius: 185, prereq: ['b_mid_out'] },
+      { id: 'b_mid_in', team: 'blue', lane: 'mid', tier: 2, x: -1075, y: 0, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_mid_mid'] },
+
+      { id: 'b_bot_out', team: 'blue', lane: 'bot', tier: 1, x: -560, y: 575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'b_bot_mid', team: 'blue', lane: 'bot', tier: 2, x: -835, y: 515, hp: 305, maxHp: 305, radius: 25.5, dangerRadius: 185, prereq: ['b_bot_out'] },
+      { id: 'b_bot_in', team: 'blue', lane: 'bot', tier: 2, x: -1055, y: 265, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['b_bot_mid'] },
+
+      // --- RED TEAM (Right: 3 Tower per Lane + Base = 10 Turrets) ---
       { id: 'r_base', team: 'red', lane: 'base', tier: 3, x: 1300, y: 0, hp: 620, maxHp: 620, radius: 40, dangerRadius: 210, prereq: ['r_top_in', 'r_mid_in', 'r_bot_in'], anyPrereq: true },
-      { id: 'r_top_out', team: 'red', lane: 'top', tier: 1, x: 775, y: -575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
-      { id: 'r_top_in', team: 'red', lane: 'top', tier: 2, x: 1025, y: -315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_top_out'] },
-      { id: 'r_mid_out', team: 'red', lane: 'mid', tier: 1, x: 620, y: 0, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
-      { id: 'r_mid_in', team: 'red', lane: 'mid', tier: 2, x: 1055, y: 0, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_mid_out'] },
-      { id: 'r_bot_out', team: 'red', lane: 'bot', tier: 1, x: 775, y: 575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
-      { id: 'r_bot_in', team: 'red', lane: 'bot', tier: 2, x: 1025, y: 315, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_bot_out'] }
+
+      { id: 'r_top_out', team: 'red', lane: 'top', tier: 1, x: 560, y: -575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'r_top_mid', team: 'red', lane: 'top', tier: 2, x: 835, y: -515, hp: 305, maxHp: 305, radius: 25.5, dangerRadius: 185, prereq: ['r_top_out'] },
+      { id: 'r_top_in', team: 'red', lane: 'top', tier: 2, x: 1055, y: -265, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_top_mid'] },
+
+      { id: 'r_mid_out', team: 'red', lane: 'mid', tier: 1, x: 470, y: 0, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'r_mid_mid', team: 'red', lane: 'mid', tier: 2, x: 785, y: 0, hp: 305, maxHp: 305, radius: 25.5, dangerRadius: 185, prereq: ['r_mid_out'] },
+      { id: 'r_mid_in', team: 'red', lane: 'mid', tier: 2, x: 1075, y: 0, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_mid_mid'] },
+
+      { id: 'r_bot_out', team: 'red', lane: 'bot', tier: 1, x: 560, y: 575, hp: 280, maxHp: 280, radius: 25, dangerRadius: 185, prereq: [] },
+      { id: 'r_bot_mid', team: 'red', lane: 'bot', tier: 2, x: 835, y: 515, hp: 305, maxHp: 305, radius: 25.5, dangerRadius: 185, prereq: ['r_bot_out'] },
+      { id: 'r_bot_in', team: 'red', lane: 'bot', tier: 2, x: 1055, y: 265, hp: 330, maxHp: 330, radius: 26, dangerRadius: 185, prereq: ['r_bot_mid'] }
     ].map(t => ({
       ...t,
       alive: true,
@@ -1066,6 +1094,13 @@
       ringColor: cfg.ringColor,
       waypointIdx: 1,
       isRecalling: false,
+      recallTimer: 0,
+      recallMaxTime: 3.5,
+      recallCooldown: 0,
+      regenHpTimer: 0,
+      regenHpDuration: 5.0,
+      regenHpCooldown: 0,
+      regenHpMaxCd: 25.0,
       // Dynamic item stats
       bonusAtk: 0,
       bonusSkillDmg: 0,
@@ -1502,6 +1537,7 @@
 
   function performBasicAttack(hero) {
     if (!hero.alive || hero.atkCooldown > 0) return;
+    if (hero.isPlayer && hero.isRecalling) cancelPlayerRecall(hero, true);
     hero.atkCooldown = hero.atkMaxCd;
     hero.atkAnim = 0.2;
     hero.revealTimer = 1.4;
@@ -1611,6 +1647,7 @@
 
   function performSkill1BobaShot(hero, manualAngle = null) {
     if (!hero.alive || hero.s1Cooldown > 0) return;
+    if (hero.isPlayer && hero.isRecalling) cancelPlayerRecall(hero, true);
     hero.s1Cooldown = hero.s1MaxCd;
     hero.revealTimer = 1.6;
 
@@ -1673,6 +1710,7 @@
 
   function performSkill2StrawDash(hero, manualAngle = null) {
     if (!hero.alive || hero.stunTimer > 0 || hero.s2Cooldown > 0) return;
+    if (hero.isPlayer && hero.isRecalling) cancelPlayerRecall(hero, true);
     hero.s2Cooldown = hero.s2MaxCd;
     hero.dashTimer = 0.24;
 
@@ -1697,6 +1735,7 @@
     }
     if (hero.ultCooldown > 0) return false;
 
+    if (hero.isPlayer && hero.isRecalling) cancelPlayerRecall(hero, true);
     hero.ultCooldown = hero.ultMaxCd;
     hero.ultActiveTimer = 2.4;
     hero.revealTimer = 1.8;
@@ -1791,6 +1830,87 @@
     return true;
   }
 
+  const RECALL_CAST_TIME = 3.5;
+
+  function startPlayerRecall(hero) {
+    if (!hero || !hero.alive || !hero.isPlayer) return false;
+    if (hero.stunTimer > 0) return false;
+    if (hero.isRecalling) {
+      cancelPlayerRecall(hero, false);
+      return false;
+    }
+    const ownBaseX = hero.team === 'blue' ? -ARENA.baseOffsetX : ARENA.baseOffsetX;
+    if (Math.hypot(hero.x - ownBaseX, hero.y) < 95) {
+      spawnFloatingText(hero.x, hero.y - 26, 'SUDAH DI BASE!', '#80deea', 12);
+      return false;
+    }
+
+    cancelManualSkillAim();
+    hero.isRecalling = true;
+    hero.recallTimer = RECALL_CAST_TIME;
+    hero.recallMaxTime = RECALL_CAST_TIME;
+    hero.vx = 0;
+    hero.vy = 0;
+    hero.dashTimer = 0;
+    sfx.recallStart();
+    spawnParticles(hero.x, hero.y, '#4fc3f7', 12, 85, 3.5);
+    spawnFloatingText(hero.x, hero.y - 28, 'RECALLING...', '#4fc3f7', 12.5);
+    return true;
+  }
+
+  function cancelPlayerRecall(hero, interrupted = true) {
+    if (!hero || !hero.isRecalling) return;
+    hero.isRecalling = false;
+    hero.recallTimer = 0;
+    if (hero.isPlayer && interrupted) {
+      spawnFloatingText(hero.x, hero.y - 26, 'RECALL BATAL!', '#ff8a80', 11.5);
+    }
+  }
+
+  function completePlayerRecall(hero) {
+    if (!hero || !hero.alive) return;
+    hero.isRecalling = false;
+    hero.recallTimer = 0;
+    spawnParticles(hero.x, hero.y, '#4fc3f7', 18, 120, 4.5);
+
+    hero.x = hero.spawnX;
+    hero.y = hero.spawnY;
+    hero.vx = 0;
+    hero.vy = 0;
+    hero.dashTimer = 0;
+    hero.hp = Math.min(hero.maxHp, hero.hp + Math.round(hero.maxHp * 0.25));
+
+    spawnParticles(hero.x, hero.y, '#69f0ae', 22, 140, 5);
+    if (hero.isPlayer) {
+      sfx.recallComplete();
+      spawnFloatingText(hero.x, hero.y - 30, 'RECALL SUKSES!', '#69f0ae', 13.5);
+    }
+  }
+
+  const REGEN_HP_DURATION = 5.0;
+  const REGEN_HP_COOLDOWN = 25.0;
+
+  function performSkillRegenHp(hero) {
+    if (!hero || !hero.alive || !hero.isPlayer) return false;
+    if (hero.regenHpCooldown > 0) {
+      spawnFloatingText(hero.x, hero.y - 26, `REGEN CD ${hero.regenHpCooldown.toFixed(1)}s`, '#ff8a80', 11.5);
+      return false;
+    }
+    if (hero.hp >= hero.maxHp) {
+      spawnFloatingText(hero.x, hero.y - 26, 'HP SUDAH PENUH!', '#a5d6a7', 11.5);
+      return false;
+    }
+
+    hero.regenHpTimer = REGEN_HP_DURATION;
+    hero.regenHpDuration = REGEN_HP_DURATION;
+    hero.regenHpCooldown = REGEN_HP_COOLDOWN;
+    hero.regenHpMaxCd = REGEN_HP_COOLDOWN;
+    sfx.regenSkill();
+    spawnParticles(hero.x, hero.y, '#69f0ae', 14, 90, 3.8);
+    spawnFloatingText(hero.x, hero.y - 28, 'REGEN HP AKTIF!', '#69f0ae', 12.5);
+    return true;
+  }
+
   function applyDamageToHero(target, amount, attacker, isCrit = false, applyChill = false) {
     if (!target.alive) return;
     let finalDamage = Math.max(1, amount * (1 - (target.dmgReduction || 0)));
@@ -1807,6 +1927,13 @@
     target.hp = Math.max(0, target.hp - finalDamage);
     target.hitFlash = 0.14;
     target.revealTimer = 1.4;
+    if (target.isPlayer && target.isRecalling) {
+      cancelPlayerRecall(target, true);
+    }
+    if (target.isPlayer && target.regenHpTimer > 0 && attacker && attacker.isPlayer !== undefined) {
+      target.regenHpTimer = 0;
+      spawnFloatingText(target.x, target.y - 26, 'REGEN TERHENTI!', '#ff8a80', 11);
+    }
 
     if (applyChill) {
       target.slowTimer = 1.6;
@@ -2022,7 +2149,7 @@
     const r = Math.max(26, Math.min(logicalW, logicalH) * 0.055);
     return {
       x: logicalW * 0.5,
-      y: logicalH * 0.19,
+      y: logicalH * 0.28,
       r
     };
   }
@@ -2173,7 +2300,9 @@
     s1Btn: { x: 0, y: 0, r: 31, label: 'S1' },
     s2Btn: { x: 0, y: 0, r: 31, label: 'S2' },
     s3Btn: { x: 0, y: 0, r: 34, label: 'ULT' },
-    settingsBtn: { x: 0, y: 14, w: 118, h: 30 },
+    recallBtn: { x: 0, y: 0, r: 19, label: 'RECALL' },
+    regenBtn: { x: 0, y: 0, r: 19, label: 'REGEN' },
+    settingsBtn: { x: 0, y: 14, w: 34, h: 34 },
     goldShopBar: { x: 14, y: 97, w: 156, h: 28 },
     quickBuyBtn: { x: 14, y: 130, w: 156, h: 34 },
     miniBuildBar: { x: 14, y: 169, w: 156, h: 22 },
@@ -2394,10 +2523,11 @@
     uiLayout.joyBaseY = h - Math.max(90, Math.min(125, h * 0.22));
     uiLayout.joyRadius = Math.max(44, Math.min(60, Math.min(w, h) * 0.11));
 
-    const rightMargin = Math.max(84, Math.min(120, w * 0.12));
-    const bottomMargin = Math.max(84, Math.min(115, h * 0.2));
+    const rightMargin = Math.max(70, Math.min(102, w * 0.105));
+    const bottomMargin = Math.max(70, Math.min(98, h * 0.18));
     const atkR = Math.max(36, Math.min(48, Math.min(w, h) * 0.095));
-    const skillR = Math.round(atkR * 0.68);
+    const skillR = Math.round(atkR * 0.64);
+    const ultR = Math.round(atkR * 0.70);
 
     uiLayout.atkBtn = {
       x: w - rightMargin,
@@ -2406,36 +2536,90 @@
       label: 'ATK'
     };
 
-    const arcDist = atkR + skillR + 20;
-    const ultR = Math.round(atkR * 0.76);
-    const ultDist = atkR + ultR + 24;
+    // Hitung jarak busur dari celah antar-tombol skill agar tidak saling dempet/tumpang tindih
+    const desiredSkillGap = Math.max(18, Math.round(atkR * 0.44));
+    const angleS1 = 0.08;                 // Kiri sejajar dasar tombol ATK (SHOT)
+    const angleS2 = Math.PI * 0.265;      // Diagonal tengah busur (DASH)
+    const angleS3 = Math.PI * 0.5 - 0.06; // Atas sejajar vertikal tombol ATK (ULT)
+
+    const halfStep12 = (angleS2 - angleS1) * 0.5;
+    const minArcFromGap12 = (skillR * 2 + desiredSkillGap) / (2 * Math.sin(halfStep12));
+    const minEdgeFromAtk = atkR + skillR + Math.max(22, Math.round(atkR * 0.54));
+    const arcDist = Math.max(minArcFromGap12, minEdgeFromAtk);
+
+    const halfStep23 = (angleS3 - angleS2) * 0.5;
+    const minUltFromGap23 = (skillR + ultR + desiredSkillGap) / (2 * Math.sin(halfStep23));
+    const ultDist = Math.max(minUltFromGap23, atkR + ultR + Math.max(22, Math.round(atkR * 0.54)));
+
     uiLayout.s1Btn = {
-      x: uiLayout.atkBtn.x - Math.cos(0.24) * arcDist,
-      y: uiLayout.atkBtn.y - Math.sin(0.24) * arcDist,
+      x: uiLayout.atkBtn.x - Math.cos(angleS1) * arcDist,
+      y: uiLayout.atkBtn.y - Math.sin(angleS1) * arcDist,
       r: skillR,
       label: 'SHOT'
     };
     uiLayout.s2Btn = {
-      x: uiLayout.atkBtn.x - Math.cos(0.92) * arcDist,
-      y: uiLayout.atkBtn.y - Math.sin(0.92) * arcDist,
+      x: uiLayout.atkBtn.x - Math.cos(angleS2) * arcDist,
+      y: uiLayout.atkBtn.y - Math.sin(angleS2) * arcDist,
       r: skillR,
       label: 'DASH'
     };
     uiLayout.s3Btn = {
-      x: uiLayout.atkBtn.x - Math.cos(1.56) * ultDist,
-      y: uiLayout.atkBtn.y - Math.sin(1.56) * ultDist,
+      x: uiLayout.atkBtn.x - Math.cos(angleS3) * ultDist,
+      y: uiLayout.atkBtn.y - Math.sin(angleS3) * ultDist,
       r: ultR,
       label: 'ULT'
     };
 
-    uiLayout.settingsBtn = { x: w - 130, y: 14, w: 116, h: 30 };
+    // Ukuran tombol Recall & Regen HP sejajar rapi di kiri tombol SHOT dengan celah aman
+    const utilityR = Math.max(17, Math.round(atkR * 0.42));
+    const utilityY = Math.min(h - utilityR - 14, uiLayout.atkBtn.y + Math.round(atkR * 0.42));
+    const recallX = uiLayout.s1Btn.x - skillR - utilityR - 24;
+    const regenX = recallX - utilityR * 2 - 16;
+
+    uiLayout.recallBtn = {
+      x: recallX,
+      y: utilityY,
+      r: utilityR,
+      label: 'RECALL'
+    };
+    uiLayout.regenBtn = {
+      x: regenX,
+      y: utilityY,
+      r: utilityR,
+      label: 'REGEN'
+    };
+
+    uiLayout.settingsBtn = { x: w - 48, y: 14, w: 34, h: 34 };
 
     uiLayout.goldShopBar = { x: 14, y: 97, w: 156, h: 28 };
     uiLayout.quickBuyBtn = { x: 14, y: 130, w: 156, h: 34 };
     uiLayout.miniBuildBar = { x: 14, y: 169, w: 156, h: 22 };
 
-    uiLayout.playAgainBtn = { x: w / 2 - 150, y: h / 2 + 88, w: 162, h: 46 };
-    uiLayout.modalLobbyBtn = { x: w / 2 + 22, y: h / 2 + 88, w: 128, h: 46 };
+    // Modal Victory/Defeat: hitung presisi di dalam batas kotak kartu (cardW = 356, cardH = 230)
+    const endCardW = Math.min(356, w - 32);
+    const endCardH = 230;
+    const endCardX = w / 2 - endCardW / 2;
+    const endCardY = h / 2 - endCardH / 2;
+    const endPadX = 22;
+    const endGap = 14;
+    const endBtnH = 42;
+    const endBtnY = endCardY + endCardH - endBtnH - 20;
+    const endInnerW = endCardW - endPadX * 2 - endGap;
+    const playAgainW = Math.round(endInnerW * 0.54);
+    const modalLobbyW = endInnerW - playAgainW;
+
+    uiLayout.playAgainBtn = {
+      x: endCardX + endPadX,
+      y: endBtnY,
+      w: playAgainW,
+      h: endBtnH
+    };
+    uiLayout.modalLobbyBtn = {
+      x: endCardX + endPadX + playAgainW + endGap,
+      y: endBtnY,
+      w: modalLobbyW,
+      h: endBtnH
+    };
 
     const maxContainerW = Math.min(920, w - 36);
     const maxContainerH = Math.min(340, h - 86);
@@ -2702,6 +2886,12 @@
         const ang = getFallbackAimAngle(player, 's3');
         performSkill3Ultimate(player, ang);
       }
+    } else if (k === 'c' || k === 'v') {
+      e.preventDefault();
+      startPlayerRecall(player);
+    } else if (k === 'x' || k === 'h') {
+      e.preventDefault();
+      performSkillRegenHp(player);
     }
   });
 
@@ -2932,6 +3122,14 @@
     }
     if (Math.hypot(x - uiLayout.s3Btn.x, y - uiLayout.s3Btn.y) <= uiLayout.s3Btn.r * 1.35) {
       startManualSkillAim('s3', id, x, y);
+      return;
+    }
+    if (Math.hypot(x - uiLayout.recallBtn.x, y - uiLayout.recallBtn.y) <= uiLayout.recallBtn.r * 1.35) {
+      startPlayerRecall(player);
+      return;
+    }
+    if (Math.hypot(x - uiLayout.regenBtn.x, y - uiLayout.regenBtn.y) <= uiLayout.regenBtn.r * 1.35) {
+      performSkillRegenHp(player);
       return;
     }
 
@@ -3309,8 +3507,8 @@
     }
 
     const laneOrder = isBlue
-      ? [`r_${bot.lane}_out`, `r_${bot.lane}_in`, 'r_base']
-      : [`b_${bot.lane}_out`, `b_${bot.lane}_in`, 'b_base'];
+      ? [`r_${bot.lane}_out`, `r_${bot.lane}_mid`, `r_${bot.lane}_in`, 'r_base']
+      : [`b_${bot.lane}_out`, `b_${bot.lane}_mid`, `b_${bot.lane}_in`, 'b_base'];
 
     let targetTurret = null;
     for (const tid of laneOrder) {
@@ -3412,6 +3610,17 @@
       if (hero.revealTimer > 0) hero.revealTimer = Math.max(0, hero.revealTimer - dt);
       if (hero.slowTimer > 0) hero.slowTimer = Math.max(0, hero.slowTimer - dt);
       if (hero.sugarRushTimer > 0) hero.sugarRushTimer = Math.max(0, hero.sugarRushTimer - dt);
+      if (hero.regenHpCooldown > 0) hero.regenHpCooldown = Math.max(0, hero.regenHpCooldown - dt);
+      if (hero.regenHpTimer > 0) {
+        hero.regenHpTimer = Math.max(0, hero.regenHpTimer - dt);
+        if (hero.alive && hero.hp < hero.maxHp) {
+          const healPerSec = Math.max(14, hero.maxHp * 0.085);
+          hero.hp = Math.min(hero.maxHp, hero.hp + healPerSec * dt);
+          if (Math.random() < 0.28) {
+            spawnParticles(hero.x, hero.y, '#69f0ae', 1, 36, 2.8);
+          }
+        }
+      }
 
       hero.passiveGoldAcc += GOLD_CONFIG.passivePerSec * dt;
       if (hero.passiveGoldAcc >= 1) {
@@ -3465,6 +3674,9 @@
 
         const mag = Math.hypot(ix, iy);
         if (mag > 0.05) {
+          if (hero.isRecalling) {
+            cancelPlayerRecall(hero, true);
+          }
           const norm = Math.min(1, mag);
           const nx = (ix / mag) * norm;
           const ny = (iy / mag) * norm;
@@ -3476,6 +3688,20 @@
         } else {
           hero.vx = 0;
           hero.vy = 0;
+        }
+
+        if (hero.isRecalling) {
+          if (hero.stunTimer > 0) {
+            cancelPlayerRecall(hero, true);
+          } else {
+            hero.recallTimer -= dt;
+            if (Math.random() < 0.45) {
+              spawnParticles(hero.x, hero.y, '#4fc3f7', 1, 45, 3);
+            }
+            if (hero.recallTimer <= 0) {
+              completePlayerRecall(hero);
+            }
+          }
         }
       } else {
         updateBotAI(hero, dt);
@@ -3937,12 +4163,7 @@
     ctx.strokeStyle = settingsOpen ? '#ffd54f' : 'rgba(255, 255, 255, 0.36)';
     ctx.stroke();
 
-    drawGearIcon(rect.x + 17, rect.y + rect.h / 2, 7.5, 3, '#ffd54f');
-
-    ctx.font = `800 10.5px ${UI_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('PENGATURAN', rect.x + 30, rect.y + rect.h / 2 + 3.5);
+    drawGearIcon(rect.x + rect.w / 2, rect.y + rect.h / 2, 8.5, 3.3, '#ffd54f');
     ctx.restore();
   }
 
@@ -4873,6 +5094,37 @@
         ctx.restore();
       }
 
+      if (h.isPlayer && h.regenHpTimer > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 10, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(105, 240, 174, 0.14)';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = 'rgba(105, 240, 174, 0.75)';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (h.isPlayer && h.isRecalling) {
+        const prog = 1 - Math.max(0, h.recallTimer / (h.recallMaxTime || 3.5));
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 14, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(79, 195, 247, 0.14)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(79, 195, 247, 0.45)';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#80deea';
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (h.inBush) {
         ctx.globalAlpha = 0.58;
       }
@@ -5515,23 +5767,110 @@
       );
     }
 
+    // Tombol Recall (ukuran kecil, di bawah & lebih ke kiri agar tidak menumpuk dengan tombol SHOT)
+    const rb = uiLayout.recallBtn;
     ctx.save();
-    ctx.font = `600 10px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-    ctx.fillText(
-      `Lv.${player.level || 1} • ${player.roleLabel} (Range ${player.attackRange})  •  WASD: Move  •  SPACE: ATK  •  Q/E/R: Skills  •  B: Toko`,
-      w / 2,
-      h - 10
-    );
+    ctx.beginPath();
+    ctx.arc(rb.x, rb.y, rb.r, 0, Math.PI * 2);
+    ctx.fillStyle = player.isRecalling
+      ? 'rgba(2, 136, 209, 0.58)'
+      : 'rgba(20, 12, 8, 0.72)';
+    ctx.fill();
+    ctx.lineWidth = player.isRecalling ? 2.2 : 1.7;
+    ctx.strokeStyle = player.isRecalling ? '#80deea' : '#4fc3f7';
+    ctx.stroke();
+
+    if (player.isRecalling) {
+      const prog = 1 - Math.max(0, player.recallTimer / (player.recallMaxTime || 3.5));
+      ctx.beginPath();
+      ctx.arc(rb.x, rb.y, rb.r - 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog);
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = '#80deea';
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(rb.x, rb.y - rb.r * 0.42);
+    ctx.lineTo(rb.x, rb.y + rb.r * 0.36);
+    ctx.moveTo(rb.x - 4, rb.y + rb.r * 0.08);
+    ctx.lineTo(rb.x, rb.y + rb.r * 0.4);
+    ctx.lineTo(rb.x + 4, rb.y + rb.r * 0.08);
+    ctx.stroke();
     ctx.restore();
+
+    // Tombol Regen HP (di sebelah kiri tombol Recall)
+    const hb = uiLayout.regenBtn;
+    const regenReady = (player.regenHpCooldown || 0) <= 0;
+    const regenActive = (player.regenHpTimer || 0) > 0;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hb.x, hb.y, hb.r, 0, Math.PI * 2);
+    ctx.fillStyle = regenActive
+      ? 'rgba(5, 150, 105, 0.62)'
+      : (regenReady ? 'rgba(20, 12, 8, 0.72)' : 'rgba(20, 12, 8, 0.62)');
+    ctx.fill();
+    ctx.lineWidth = regenActive ? 2.2 : 1.7;
+    ctx.strokeStyle = regenActive ? '#a7f3d0' : (regenReady ? '#69f0ae' : 'rgba(255, 255, 255, 0.25)');
+    ctx.stroke();
+
+    if (!regenReady && (player.regenHpMaxCd || 25) > 0) {
+      const ratio = player.regenHpCooldown / (player.regenHpMaxCd || 25);
+      ctx.beginPath();
+      ctx.moveTo(hb.x, hb.y);
+      ctx.arc(hb.x, hb.y, hb.r - 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ratio);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+      ctx.fill();
+
+      ctx.font = `800 10px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(Math.ceil(player.regenHpCooldown).toString(), hb.x, hb.y + 3.5);
+    } else {
+      // Ikon tanda tambah (+) hijau untuk Regen HP
+      ctx.fillStyle = '#69f0ae';
+      const arm = hb.r * 0.38;
+      const thick = Math.max(2.4, hb.r * 0.16);
+      ctx.fillRect(hb.x - thick / 2, hb.y - arm, thick, arm * 2);
+      ctx.fillRect(hb.x - arm, hb.y - thick / 2, arm * 2, thick);
+    }
+    ctx.restore();
+
+    // Progress bar Recall di bawah tengah layar saat sedang channeling
+    if (player.alive && player.isRecalling && !state.gameOver) {
+      const prog = 1 - Math.max(0, player.recallTimer / (player.recallMaxTime || 3.5));
+      const rBarW = 210;
+      const rBarH = 24;
+      const rBarX = w / 2 - rBarW / 2;
+      const rBarY = h - 42;
+      ctx.save();
+      drawRoundedRect(rBarX, rBarY, rBarW, rBarH, 12);
+      ctx.fillStyle = 'rgba(14, 24, 34, 0.84)';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#4fc3f7';
+      ctx.stroke();
+
+      drawRoundedRect(rBarX + 3, rBarY + 3, Math.max(6, (rBarW - 6) * prog), rBarH - 6, 9);
+      ctx.fillStyle = '#0288d1';
+      ctx.fill();
+
+      ctx.font = `800 10.5px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`RECALLING... ${player.recallTimer.toFixed(1)}s`, w / 2, rBarY + 15.5);
+      ctx.restore();
+    }
+
 
     if (state.gameOver) {
       ctx.save();
       ctx.fillStyle = 'rgba(15, 8, 4, 0.72)';
       ctx.fillRect(0, 0, w, h);
 
-      const cardW = 356;
+      const cardW = Math.min(356, w - 32);
       const cardH = 230;
       const cx = w / 2 - cardW / 2;
       const cy = h / 2 - cardH / 2;
@@ -5560,23 +5899,25 @@
       );
 
       const btn = uiLayout.playAgainBtn;
-      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, 23);
+      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, btn.h / 2);
       ctx.fillStyle = state.winner === 'blue' ? '#0288d1' : '#d32f2f';
       ctx.fill();
-      ctx.font = `800 14px ${UI_FONT}`;
+      ctx.font = `800 13.5px ${UI_FONT}`;
+      ctx.textBaseline = 'middle';
       ctx.fillStyle = '#ffffff';
-      ctx.fillText('PLAY AGAIN', btn.x + btn.w / 2, btn.y + 28);
+      ctx.fillText('PLAY AGAIN', btn.x + btn.w / 2, btn.y + btn.h / 2 + 1);
 
       const lBtn = uiLayout.modalLobbyBtn;
-      drawRoundedRect(lBtn.x, lBtn.y, lBtn.w, lBtn.h, 23);
+      drawRoundedRect(lBtn.x, lBtn.y, lBtn.w, lBtn.h, lBtn.h / 2);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
       ctx.fill();
       ctx.lineWidth = 1.4;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
       ctx.stroke();
-      ctx.font = `800 14px ${UI_FONT}`;
+      ctx.font = `800 13.5px ${UI_FONT}`;
       ctx.fillStyle = '#ffd54f';
-      ctx.fillText('LOBBY', lBtn.x + lBtn.w / 2, lBtn.y + 28);
+      ctx.fillText('LOBBY', lBtn.x + lBtn.w / 2, lBtn.y + lBtn.h / 2 + 1);
+      ctx.textBaseline = 'alphabetic';
       ctx.restore();
     }
 
