@@ -126,8 +126,10 @@
     await lockLandscapeOrientation();
 
     resizeCanvas();
-    setTimeout(resizeCanvas, 80);
-    setTimeout(resizeCanvas, 240);
+    clearTimeout(enterFullscreenAndLandscape._t1);
+    clearTimeout(enterFullscreenAndLandscape._t2);
+    enterFullscreenAndLandscape._t1 = setTimeout(resizeCanvas, 90);
+    enterFullscreenAndLandscape._t2 = setTimeout(resizeCanvas, 250);
   }
 
   async function toggleFullscreen() {
@@ -691,7 +693,12 @@
       if (st.sugarRush) sugarRush = true;
     }
 
-    cdr = Math.min(0.4, cdr);
+    if ((hero.blueBuffTimer || 0) > 0) {
+      cdr += JUNGLE_BUFF_CONFIG.blue.cdrBonus;
+      hpRegen += JUNGLE_BUFF_CONFIG.blue.hpRegenBonus;
+      bonusSpeed += JUNGLE_BUFF_CONFIG.blue.speedBonus;
+    }
+    cdr = Math.min(0.45, cdr);
     dmgReduction = Math.min(0.35, dmgReduction);
 
     const lv = Math.max(1, hero.level || 1);
@@ -885,7 +892,7 @@
   const ARENA = {
     straightHalfW: 840,
     capRadius: 690,
-    laneHalfWidth: 30,
+    laneHalfWidth: 56,
     baseOffsetX: 1235
   };
 
@@ -940,28 +947,335 @@
   };
 
   const BUSH_COORDS = [
-    // Top Jungle & River Side Bushes
-    { x: -920, y: -145 },
-    { x: -560, y: -145 },
-    { x: -220, y: -145 },
-    { x: 220, y: -145 },
-    { x: 560, y: -145 },
-    { x: 920, y: -145 },
-    { x: -420, y: -420 },
-    { x: 0, y: -445 },
-    { x: 420, y: -420 },
+    // Top River & Jungle Entrance Bushes
+    { x: -1025, y: -155 },
+    { x: -165, y: -155 },
+    { x: 165, y: -155 },
+    { x: 1025, y: -155 },
+    { x: -155, y: -495 },
+    { x: 0, y: -485 },
+    { x: 155, y: -495 },
+    { x: -660, y: -365 },
+    { x: 660, y: -365 },
 
-    // Bottom Jungle & River Side Bushes
-    { x: -920, y: 145 },
-    { x: -560, y: 145 },
-    { x: -220, y: 145 },
-    { x: 220, y: 145 },
-    { x: 560, y: 145 },
-    { x: 920, y: 145 },
-    { x: -420, y: 420 },
-    { x: 0, y: 445 },
-    { x: 420, y: 420 }
+    // Bottom River & Jungle Entrance Bushes
+    { x: -1025, y: 155 },
+    { x: -165, y: 155 },
+    { x: 165, y: 155 },
+    { x: 1025, y: 155 },
+    { x: -155, y: 495 },
+    { x: 0, y: 485 },
+    { x: 155, y: 495 },
+    { x: -660, y: 365 },
+    { x: 660, y: 365 }
   ];
+
+  // Solid Jungle Walls (capsule segments) creating distinct lanes & jungle entry corridors
+  const MAP_WALLS = [
+    // --- TOP-LEFT QUADRANT WALLS ---
+    // Outer Top-Left Wall (runs along Top Lane inner side, leaving gap near Base & River)
+    { x1: -965, y1: -230, x2: -745, y2: -465, r: 24 },
+    { x1: -745, y1: -465, x2: -210, y2: -465, r: 24 },
+    // Inner Top-Left Jungle Island (between Mid Lane & Top Jungle)
+    { x1: -855, y1: -108, x2: -235, y2: -108, r: 24 },
+    { x1: -755, y1: -275, x2: -325, y2: -275, r: 26 },
+    { x1: -555, y1: -115, x2: -555, y2: -270, r: 24 },
+
+    // --- TOP-RIGHT QUADRANT WALLS (Symmetric Mirror) ---
+    { x1: 965, y1: -230, x2: 745, y2: -465, r: 24 },
+    { x1: 745, y1: -465, x2: 210, y2: -465, r: 24 },
+    { x1: 855, y1: -108, x2: 235, y2: -108, r: 24 },
+    { x1: 755, y1: -275, x2: 325, y2: -275, r: 26 },
+    { x1: 555, y1: -115, x2: 555, y2: -270, r: 24 },
+
+    // --- BOTTOM-LEFT QUADRANT WALLS ---
+    { x1: -965, y1: 230, x2: -745, y2: 465, r: 24 },
+    { x1: -745, y1: 465, x2: -210, y2: 465, r: 24 },
+    { x1: -855, y1: 108, x2: -235, y2: 108, r: 24 },
+    { x1: -755, y1: 275, x2: -325, y2: 275, r: 26 },
+    { x1: -555, y1: 115, x2: -555, y2: 270, r: 24 },
+
+    // --- BOTTOM-RIGHT QUADRANT WALLS (Symmetric Mirror) ---
+    { x1: 965, y1: 230, x2: 745, y2: 465, r: 24 },
+    { x1: 745, y1: 465, x2: 210, y2: 465, r: 24 },
+    { x1: 855, y1: 108, x2: 235, y2: 108, r: 24 },
+    { x1: 755, y1: 275, x2: 325, y2: 275, r: 26 },
+    { x1: 555, y1: 115, x2: 555, y2: 270, r: 24 }
+  ];
+
+  function closestPointOnSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 0.0001) return { x: x1, y: y1 };
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return { x: x1 + t * dx, y: y1 + t * dy };
+  }
+
+  function resolveWallCollisions(x, y, entityRadius) {
+    let rx = x;
+    let ry = y;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const w of MAP_WALLS) {
+        const cp = closestPointOnSegment(rx, ry, w.x1, w.y1, w.x2, w.y2);
+        const dx = rx - cp.x;
+        const dy = ry - cp.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = w.r + entityRadius;
+        if (dist < minDist) {
+          if (dist > 0.001) {
+            const push = minDist - dist;
+            rx += (dx / dist) * push;
+            ry += (dy / dist) * push;
+          } else {
+            rx += minDist;
+          }
+        }
+      }
+    }
+    return { x: rx, y: ry };
+  }
+
+  function segmentIntersectsWall(ax, ay, bx, by, pad = 2) {
+    const distAB = Math.hypot(bx - ax, by - ay);
+    const steps = Math.max(2, Math.ceil(distAB / 14));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const sx = ax + (bx - ax) * t;
+      const sy = ay + (by - ay) * t;
+      for (const w of MAP_WALLS) {
+        const cp = closestPointOnSegment(sx, sy, w.x1, w.y1, w.x2, w.y2);
+        if (Math.hypot(sx - cp.x, sy - cp.y) < w.r + pad) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // --------------------------------------------------------------------------
+  // JUNGLE CAMPS, BUFF MONSTERS & BOBA TURTLE / LORD CONFIG
+  // --------------------------------------------------------------------------
+  const JUNGLE_BUFF_CONFIG = {
+    red: {
+      id: 'red',
+      label: 'BROWN SUGAR BUFF',
+      color: '#ff7043',
+      duration: 45,
+      atkMult: 0.22
+    },
+    blue: {
+      id: 'blue',
+      label: 'MATCHA SPIRIT BUFF',
+      color: '#4fc3f7',
+      duration: 45,
+      cdrBonus: 0.25,
+      hpRegenBonus: 3.5,
+      speedBonus: 18
+    }
+  };
+
+  const NEUTRAL_CAMPS_TEMPLATE = [
+    // --- BUFF MONSTERS (4 Camps: Blue & Red sisi kiri & kanan) ---
+    {
+      id: 'b_blue_buff',
+      kind: 'buff_monster',
+      buffType: 'blue',
+      name: 'MATCHA SPIRIT',
+      x: -415,
+      y: -190,
+      radius: 20,
+      maxHp: 310,
+      atk: 14,
+      atkCd: 1.25,
+      gold: 75,
+      xp: 95,
+      respawnTime: 55,
+      primaryColor: '#66bb6a',
+      secondaryColor: '#1b5e20'
+    },
+    {
+      id: 'b_red_buff',
+      kind: 'buff_monster',
+      buffType: 'red',
+      name: 'BROWN SUGAR GOLEM',
+      x: -415,
+      y: 190,
+      radius: 20,
+      maxHp: 310,
+      atk: 16,
+      atkCd: 1.25,
+      gold: 75,
+      xp: 95,
+      respawnTime: 55,
+      primaryColor: '#d84315',
+      secondaryColor: '#4e342e'
+    },
+    {
+      id: 'r_blue_buff',
+      kind: 'buff_monster',
+      buffType: 'blue',
+      name: 'MATCHA SPIRIT',
+      x: 415,
+      y: 190,
+      radius: 20,
+      maxHp: 310,
+      atk: 14,
+      atkCd: 1.25,
+      gold: 75,
+      xp: 95,
+      respawnTime: 55,
+      primaryColor: '#66bb6a',
+      secondaryColor: '#1b5e20'
+    },
+    {
+      id: 'r_red_buff',
+      kind: 'buff_monster',
+      buffType: 'red',
+      name: 'BROWN SUGAR GOLEM',
+      x: 415,
+      y: -190,
+      radius: 20,
+      maxHp: 310,
+      atk: 16,
+      atkCd: 1.25,
+      gold: 75,
+      xp: 95,
+      respawnTime: 55,
+      primaryColor: '#d84315',
+      secondaryColor: '#4e342e'
+    },
+
+    // --- JUNGLE CREEPS (4 Camps kecil) ---
+    {
+      id: 'b_creep_top',
+      kind: 'creep',
+      buffType: null,
+      name: 'LYCHEE JELLY',
+      x: -740,
+      y: -365,
+      radius: 14,
+      maxHp: 165,
+      atk: 9,
+      atkCd: 1.15,
+      gold: 42,
+      xp: 55,
+      respawnTime: 38,
+      primaryColor: '#f48fb1',
+      secondaryColor: '#ad1457'
+    },
+    {
+      id: 'b_creep_bot',
+      kind: 'creep',
+      buffType: null,
+      name: 'MANGO PUDDING',
+      x: -740,
+      y: 365,
+      radius: 14,
+      maxHp: 165,
+      atk: 9,
+      atkCd: 1.15,
+      gold: 42,
+      xp: 55,
+      respawnTime: 38,
+      primaryColor: '#ffca28',
+      secondaryColor: '#ef6c00'
+    },
+    {
+      id: 'r_creep_top',
+      kind: 'creep',
+      buffType: null,
+      name: 'LYCHEE JELLY',
+      x: 740,
+      y: -365,
+      radius: 14,
+      maxHp: 165,
+      atk: 9,
+      atkCd: 1.15,
+      gold: 42,
+      xp: 55,
+      respawnTime: 38,
+      primaryColor: '#f48fb1',
+      secondaryColor: '#ad1457'
+    },
+    {
+      id: 'r_creep_bot',
+      kind: 'creep',
+      buffType: null,
+      name: 'MANGO PUDDING',
+      x: 740,
+      y: 365,
+      radius: 14,
+      maxHp: 165,
+      atk: 9,
+      atkCd: 1.15,
+      gold: 42,
+      xp: 55,
+      respawnTime: 38,
+      primaryColor: '#ffca28',
+      secondaryColor: '#ef6c00'
+    },
+
+    // --- BOBA TURTLE (Pit Sungai Bawah) ---
+    {
+      id: 'boba_turtle',
+      kind: 'turtle',
+      buffType: null,
+      name: 'GOLDEN TAPIOCA TURTLE',
+      x: 0,
+      y: 310,
+      radius: 26,
+      maxHp: 680,
+      atk: 20,
+      atkCd: 1.4,
+      gold: 130,
+      xp: 160,
+      initialDelay: 25,
+      respawnTime: 75,
+      primaryColor: '#ffd54f',
+      secondaryColor: '#6d4c41'
+    },
+
+    // --- BOBA LORD (Pit Sungai Atas) ---
+    {
+      id: 'boba_lord',
+      kind: 'lord',
+      buffType: null,
+      name: 'KING BOBA OVERLORD',
+      x: 0,
+      y: -310,
+      radius: 32,
+      maxHp: 1250,
+      atk: 30,
+      atkCd: 1.5,
+      gold: 210,
+      xp: 260,
+      initialDelay: 120,
+      respawnTime: 110,
+      primaryColor: '#ab47bc',
+      secondaryColor: '#311b92'
+    }
+  ];
+
+  function createNeutralMonsters() {
+    return NEUTRAL_CAMPS_TEMPLATE.map(tpl => {
+      const delayed = (tpl.initialDelay || 0) > 0;
+      return {
+        ...tpl,
+        homeX: tpl.x,
+        homeY: tpl.y,
+        angle: Math.PI / 2,
+        hp: delayed ? 0 : tpl.maxHp,
+        alive: !delayed,
+        respawnTimer: delayed ? tpl.initialDelay : 0,
+        atkCooldown: 0,
+        atkAnim: 0,
+        hitFlash: 0,
+        aggroTarget: null,
+        leashTimer: 0
+      };
+    });
+  }
 
   function createTurrets() {
     return [
@@ -1065,6 +1379,8 @@
       basicHitCount: 0,
       slowTimer: 0,
       sugarRushTimer: 0,
+      redBuffTimer: 0,
+      blueBuffTimer: 0,
       inBush: false,
       bushId: -1,
       revealTimer: 0,
@@ -1320,6 +1636,7 @@
       },
       bushes,
       turrets,
+      neutrals: createNeutralMonsters(),
       heroes,
       minions: [],
       projectiles: [],
@@ -1474,9 +1791,9 @@
       if (!t.alive || t.team !== victim.team) continue;
       const distAttacker = Math.hypot(attacker.x - t.x, attacker.y - t.y);
       const distVictim = Math.hypot(victim.x - t.x, victim.y - t.y);
-      if (distAttacker <= t.dangerRadius && distVictim <= t.dangerRadius + 36) {
+      if (distAttacker <= t.dangerRadius + 24 && distVictim <= t.dangerRadius + 55) {
         t.aggroHero = attacker;
-        t.aggroTimer = 2.5;
+        t.aggroTimer = 3.2;
       }
     }
   }
@@ -1532,6 +1849,18 @@
         bestTarget = t;
       }
     }
+    if (bestTarget) return bestTarget;
+
+    if (Array.isArray(state.neutrals)) {
+      for (const nm of state.neutrals) {
+        if (!nm.alive) continue;
+        const d = Math.hypot(nm.x - hero.x, nm.y - hero.y);
+        if (d <= maxRange + nm.radius && d < bestDist) {
+          bestDist = d;
+          bestTarget = nm;
+        }
+      }
+    }
     return bestTarget;
   }
 
@@ -1544,8 +1873,9 @@
     hero.basicHitCount = (hero.basicHitCount || 0) + 1;
 
     const isCrit = hero.caramelCrit && (hero.basicHitCount % 3 === 0);
-    const baseDmg = (hero.baseAtk || 14) + (hero.bonusAtk || 0);
-    const damage = isCrit ? Math.round(baseDmg * 1.5) : baseDmg;
+    const redMult = (hero.redBuffTimer || 0) > 0 ? (1 + JUNGLE_BUFF_CONFIG.red.atkMult) : 1;
+    const baseDmg = ((hero.baseAtk || 14) + (hero.bonusAtk || 0)) * redMult;
+    const damage = isCrit ? Math.round(baseDmg * 1.5) : Math.round(baseDmg);
 
     if (hero.attackType === 'ranged') {
       if (hero.stunTimer > 0) {
@@ -1640,6 +1970,23 @@
       }
     }
 
+    if (Array.isArray(state.neutrals)) {
+      for (const nm of state.neutrals) {
+        if (!nm.alive) continue;
+        const dx = nm.x - hero.x;
+        const dy = nm.y - hero.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= reach + nm.radius) {
+          const angToNm = Math.atan2(dy, dx);
+          const diff = Math.abs(normalizeAngle(angToNm - hero.angle));
+          if (diff <= 1.45 || dist < 44) {
+            applyDamageToNeutral(nm, damage + 5, hero);
+            hitAny = true;
+          }
+        }
+      }
+    }
+
     if (hitAny && hero.isPlayer) {
       state.camera.shake = Math.max(state.camera.shake, isCrit ? 4.5 : 3);
     }
@@ -1669,12 +2016,25 @@
       }
       if (!foundHero) {
         bestDist = 320;
+        let foundMinion = false;
         for (const m of state.minions) {
           if (!m.alive || m.team === hero.team) continue;
           const d = Math.hypot(m.x - hero.x, m.y - hero.y);
           if (d < bestDist) {
             bestDist = d;
             aimAngle = Math.atan2(m.y - hero.y, m.x - hero.x);
+            foundMinion = true;
+          }
+        }
+        if (!foundMinion && Array.isArray(state.neutrals)) {
+          bestDist = 320;
+          for (const nm of state.neutrals) {
+            if (!nm.alive) continue;
+            const d = Math.hypot(nm.x - hero.x, nm.y - hero.y);
+            if (d < bestDist) {
+              bestDist = d;
+              aimAngle = Math.atan2(nm.y - hero.y, nm.x - hero.x);
+            }
           }
         }
       }
@@ -1682,7 +2042,8 @@
     hero.angle = aimAngle;
 
     const speed = 510;
-    const skillDamage = 28 + (hero.bonusSkillDmg || 0);
+    const redMult = (hero.redBuffTimer || 0) > 0 ? (1 + JUNGLE_BUFF_CONFIG.red.atkMult) : 1;
+    const skillDamage = Math.round((28 + (hero.bonusSkillDmg || 0)) * redMult);
     state.projectiles.push({
       kind: 'boba_shot',
       team: hero.team,
@@ -1827,6 +2188,16 @@
       }
     }
 
+    if (Array.isArray(state.neutrals)) {
+      for (const nm of state.neutrals) {
+        if (!nm.alive) continue;
+        const d = Math.hypot(nm.x - ix, nm.y - iy);
+        if (d <= ULT_CONFIG.radius + nm.radius) {
+          applyDamageToNeutral(nm, Math.round(ultDmg * 0.9), hero);
+        }
+      }
+    }
+
     return true;
   }
 
@@ -1913,7 +2284,11 @@
 
   function applyDamageToHero(target, amount, attacker, isCrit = false, applyChill = false) {
     if (!target.alive) return;
-    let finalDamage = Math.max(1, amount * (1 - (target.dmgReduction || 0)));
+    const isTurretShot = attacker && attacker.isTurretShot;
+    const effectiveRed = isTurretShot
+      ? (target.dmgReduction || 0) * 0.35
+      : (target.dmgReduction || 0);
+    let finalDamage = Math.max(1, amount * (1 - effectiveRed));
 
     if ((target.shield || 0) > 0) {
       const absorbed = Math.min(target.shield, finalDamage);
@@ -1992,6 +2367,197 @@
     }
   }
 
+  function applyDamageToNeutral(monster, amount, attacker) {
+    if (!monster || !monster.alive) return;
+    monster.hp = Math.max(0, monster.hp - amount);
+    monster.hitFlash = 0.14;
+    if (attacker && attacker.alive) {
+      monster.aggroTarget = attacker;
+      monster.leashTimer = 6.0;
+      triggerHeroOnHitPassives(attacker, amount);
+    }
+
+    spawnParticles(monster.x, monster.y, monster.primaryColor, 5, 75, 3);
+    spawnFloatingText(monster.x, monster.y - monster.radius - 6, `-${Math.round(amount)}`, '#fff59d', 12);
+
+    if (monster.hp <= 0) {
+      monster.alive = false;
+      monster.aggroTarget = null;
+      monster.respawnTimer = monster.respawnTime;
+      spawnParticles(monster.x, monster.y, monster.primaryColor, 22, 145, 5);
+
+      if (attacker && attacker.team) {
+        const teamName = attacker.team === 'blue' ? 'TIM BIRU' : 'TIM MERAH';
+        grantGold(attacker, monster.gold, true, monster.kind === 'creep' ? '' : 'JUNGLE!');
+        grantXp(attacker, monster.xp);
+
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.round(attacker.maxHp * 0.12));
+
+        if (monster.kind === 'buff_monster' && monster.buffType) {
+          if (monster.buffType === 'red') {
+            attacker.redBuffTimer = JUNGLE_BUFF_CONFIG.red.duration;
+            spawnFloatingText(attacker.x, attacker.y - 38, 'BROWN SUGAR BUFF!', '#ff7043', 13);
+          } else if (monster.buffType === 'blue') {
+            attacker.blueBuffTimer = JUNGLE_BUFF_CONFIG.blue.duration;
+            recalcHeroStats(attacker);
+            spawnFloatingText(attacker.x, attacker.y - 38, 'MATCHA BUFF!', '#4fc3f7', 13);
+          }
+        }
+
+        if (monster.kind === 'turtle') {
+          for (const h of state.heroes) {
+            if (h.team !== attacker.team) continue;
+            if (h !== attacker) grantGold(h, Math.round(monster.gold * 0.65), false);
+            if (h.alive) {
+              h.shield = Math.max(h.shield || 0, Math.round(h.maxHp * 0.28));
+              h.ultActiveTimer = Math.max(h.ultActiveTimer || 0, 12.0);
+              spawnParticles(h.x, h.y, '#ffd54f', 12, 95, 4);
+            }
+          }
+          triggerAnnouncer(
+            `${teamName} DAPAT BOBA TURTLE!`,
+            'SELURUH TIM MENDAPAT TAPIOCA SHIELD & BONUS GOLD!',
+            '#ffd54f',
+            3.0
+          );
+        }
+
+        if (monster.kind === 'lord') {
+          spawnSummonedBobaLord(attacker.team);
+          triggerAnnouncer(
+            `${teamName} MEMANGGIL KING BOBA LORD!`,
+            'KING BOBA BERJALAN MENYERANG TURRET MUSUH!',
+            '#ce93d8',
+            3.4
+          );
+        }
+      }
+    }
+  }
+
+  function spawnSummonedBobaLord(team) {
+    const isBlue = team === 'blue';
+    const lane = 'mid';
+    const rawPath = LANE_PATHS[lane];
+    const path = isBlue ? rawPath : [...rawPath].reverse();
+    const p0 = path[0];
+    const p1 = path[1];
+    const dirAngle = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+    const lordHp = Math.round(920 + state.waveNumber * 65);
+
+    state.minions.push({
+      uid: nextMinionUid++,
+      team,
+      lane,
+      role: 'boba_lord',
+      x: p0.x,
+      y: p0.y,
+      vx: 0,
+      vy: 0,
+      angle: dirAngle,
+      radius: 24,
+      speed: 108,
+      hp: lordHp,
+      maxHp: lordHp,
+      damage: 34 + state.waveNumber * 2,
+      range: 56,
+      atkCooldown: 0,
+      atkMaxCd: 1.25,
+      atkAnim: 0,
+      hitFlash: 0,
+      alive: true,
+      waypointIdx: 1
+    });
+  }
+
+  function updateNeutrals(dt) {
+    if (!Array.isArray(state.neutrals)) return;
+
+    for (const m of state.neutrals) {
+      if (m.hitFlash > 0) m.hitFlash = Math.max(0, m.hitFlash - dt);
+      if (m.atkCooldown > 0) m.atkCooldown = Math.max(0, m.atkCooldown - dt);
+      if (m.atkAnim > 0) m.atkAnim = Math.max(0, m.atkAnim - dt);
+
+      if (!m.alive) {
+        m.respawnTimer -= dt;
+        if (m.respawnTimer <= 0) {
+          m.alive = true;
+          m.hp = m.maxHp;
+          m.x = m.homeX;
+          m.y = m.homeY;
+          m.aggroTarget = null;
+          spawnParticles(m.x, m.y, m.primaryColor, 14, 90, 4);
+          if (m.kind === 'turtle' || m.kind === 'lord') {
+            triggerAnnouncer(
+              `${m.name} TELAH MUNCUL!`,
+              m.kind === 'turtle' ? 'SERANG DI SUNGAI BAWAH!' : 'SERANG DI SUNGAI ATAS!',
+              m.primaryColor,
+              2.6
+            );
+          }
+        }
+        continue;
+      }
+
+      const distFromHome = Math.hypot(m.x - m.homeX, m.y - m.homeY);
+      if (distFromHome > 210 || (m.aggroTarget && !m.aggroTarget.alive)) {
+        m.aggroTarget = null;
+      }
+
+      if (m.aggroTarget) {
+        m.leashTimer -= dt;
+        if (m.leashTimer <= 0) {
+          m.aggroTarget = null;
+        }
+      }
+
+      if (m.aggroTarget) {
+        const target = m.aggroTarget;
+        const dx = target.x - m.x;
+        const dy = target.y - m.y;
+        const dist = Math.hypot(dx, dy);
+        m.angle = Math.atan2(dy, dx);
+        const reach = m.radius + target.radius + 14;
+        const blockedByWall = segmentIntersectsWall(m.x, m.y, target.x, target.y, m.radius * 0.45);
+
+        if (dist > reach || blockedByWall) {
+          const moveSpd = m.kind === 'creep' ? 115 : 100;
+          const prevX = m.x;
+          const prevY = m.y;
+          m.x += Math.cos(m.angle) * moveSpd * dt;
+          m.y += Math.sin(m.angle) * moveSpd * dt;
+          const resolved = resolveWallCollisions(m.x, m.y, m.radius);
+          const clamped = clampToArena(resolved.x, resolved.y, m.radius + 4);
+          m.x = clamped.x;
+          m.y = clamped.y;
+
+          // Jika monster tertahan tembok dan tidak bisa maju mendekati target, reset aggro agar balik ke camp
+          if (blockedByWall && Math.hypot(m.x - prevX, m.y - prevY) < moveSpd * dt * 0.2) {
+            m.aggroTarget = null;
+          }
+        } else if (m.atkCooldown <= 0) {
+          m.atkCooldown = m.atkCd;
+          m.atkAnim = 0.22;
+          applyDamageToHero(target, m.atk, null, false, false);
+        }
+      } else {
+        if (distFromHome > 6) {
+          const backAng = Math.atan2(m.homeY - m.y, m.homeX - m.x);
+          m.angle = backAng;
+          m.x += Math.cos(backAng) * 120 * dt;
+          m.y += Math.sin(backAng) * 120 * dt;
+          const resolved = resolveWallCollisions(m.x, m.y, m.radius);
+          const clamped = clampToArena(resolved.x, resolved.y, m.radius + 4);
+          m.x = clamped.x;
+          m.y = clamped.y;
+        }
+        if (m.hp < m.maxHp) {
+          m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.18 * dt);
+        }
+      }
+    }
+  }
+
   function handleHeroDeath(victim, killer) {
     victim.alive = false;
     victim.hp = 0;
@@ -2000,8 +2566,12 @@
     victim.respawnTimer = 10.0;
     victim.dashTimer = 0;
     victim.isRecalling = false;
+    victim.isRetreating = false;
     victim.slowTimer = 0;
     victim.sugarRushTimer = 0;
+    victim.redBuffTimer = 0;
+    victim.blueBuffTimer = 0;
+    recalcHeroStats(victim);
 
     if (victim.isPlayer) {
       cancelManualSkillAim();
@@ -2867,25 +3437,23 @@
 
     if (k === ' ' || k === 'j') {
       e.preventDefault();
+      if (skillAimState.active) cancelManualSkillAim();
       performBasicAttack(player);
     } else if (k === 'q' || k === 'k') {
       e.preventDefault();
-      if (!skillAimState.active) {
-        const ang = getFallbackAimAngle(player, 's1');
-        performSkill1BobaShot(player, ang);
-      }
+      if (skillAimState.active) cancelManualSkillAim();
+      const ang = getFallbackAimAngle(player, 's1');
+      performSkill1BobaShot(player, ang);
     } else if (k === 'e' || k === 'l') {
       e.preventDefault();
-      if (!skillAimState.active) {
-        const ang = getFallbackAimAngle(player, 's2');
-        performSkill2StrawDash(player, ang);
-      }
+      if (skillAimState.active) cancelManualSkillAim();
+      const ang = getFallbackAimAngle(player, 's2');
+      performSkill2StrawDash(player, ang);
     } else if (k === 'r') {
       e.preventDefault();
-      if (!skillAimState.active) {
-        const ang = getFallbackAimAngle(player, 's3');
-        performSkill3Ultimate(player, ang);
-      }
+      if (skillAimState.active) cancelManualSkillAim();
+      const ang = getFallbackAimAngle(player, 's3');
+      performSkill3Ultimate(player, ang);
     } else if (k === 'c' || k === 'v') {
       e.preventDefault();
       startPlayerRecall(player);
@@ -3234,10 +3802,12 @@
     handlePointerDown('mouse', pt.x, pt.y);
   });
   window.addEventListener('mousemove', (e) => {
+    if (appMode !== 'playing' && !settingsOpen) return;
     const pt = toLogicalCoords(e.clientX, e.clientY);
     handlePointerMove('mouse', pt.x, pt.y);
   });
   window.addEventListener('mouseup', (e) => {
+    if (touchState.joyId !== 'mouse' && !skillAimState.active) return;
     const pt = toLogicalCoords(e.clientX, e.clientY);
     handlePointerMove('mouse', pt.x, pt.y);
     handlePointerUp('mouse', false);
@@ -3352,6 +3922,9 @@
 
       m.x += m.vx * dt;
       m.y += m.vy * dt;
+      const mResolved = resolveWallCollisions(m.x, m.y, m.radius);
+      m.x = mResolved.x;
+      m.y = mResolved.y;
     }
 
     for (let i = 0; i < state.minions.length; i++) {
@@ -3396,26 +3969,43 @@
     const hpPercent = (bot.hp / bot.maxHp) * 100;
     const isRangedHero = bot.attackType === 'ranged';
 
-    if (hpPercent < 40) {
-      bot.isRecalling = true;
+    if (hpPercent < 65 && bot.regenHpCooldown <= 0 && bot.regenHpTimer <= 0) {
+      bot.regenHpTimer = REGEN_HP_DURATION;
+      bot.regenHpDuration = REGEN_HP_DURATION;
+      bot.regenHpCooldown = REGEN_HP_COOLDOWN;
+      bot.regenHpMaxCd = REGEN_HP_COOLDOWN;
+      spawnParticles(bot.x, bot.y, '#69f0ae', 8, 70, 3);
     }
 
-    if (bot.isRecalling) {
-      if (bot.hp >= bot.maxHp) {
-        bot.isRecalling = false;
+    if (hpPercent < 38) {
+      bot.isRetreating = true;
+    }
+
+    if (bot.isRetreating) {
+      if (bot.hp >= bot.maxHp * 0.92) {
+        bot.isRetreating = false;
         bot.waypointIdx = 1;
-        spawnFloatingText(bot.x, bot.y - 24, 'FULL HP!', '#69f0ae', 12);
+        spawnFloatingText(bot.x, bot.y - 24, 'SIAP TEMPUR!', '#69f0ae', 11.5);
       } else {
-        const dx = basePos.x - bot.x;
-        const dy = basePos.y - bot.y;
-        const dist = Math.hypot(dx, dy);
-        if (dist > 28) {
+        const rawPath = LANE_PATHS[bot.lane];
+        const path = isBlue ? rawPath : [...rawPath].reverse();
+        const retreatIdx = Math.max(0, Math.min(bot.waypointIdx - 1, path.length - 1));
+        const retreatGoal = segmentIntersectsWall(bot.x, bot.y, basePos.x, basePos.y, 12)
+          ? path[retreatIdx]
+          : basePos;
+        if (retreatGoal !== basePos && Math.hypot(retreatGoal.x - bot.x, retreatGoal.y - bot.y) < 46 && bot.waypointIdx > 1) {
+          bot.waypointIdx -= 1;
+        }
+        const dx = retreatGoal.x - bot.x;
+        const dy = retreatGoal.y - bot.y;
+        const dist = Math.hypot(basePos.x - bot.x, basePos.y - bot.y);
+        if (dist > 34) {
           bot.angle = Math.atan2(dy, dx);
           bot.vx = Math.cos(bot.angle) * bot.speed;
           bot.vy = Math.sin(bot.angle) * bot.speed;
           if (bot.s2Cooldown <= 0) {
             const threatClose = state.heroes.some(
-              e => e.alive && e.team !== bot.team && Math.hypot(e.x - bot.x, e.y - bot.y) < 190
+              e => e.alive && e.team !== bot.team && Math.hypot(e.x - bot.x, e.y - bot.y) < 195
             );
             if (threatClose) performSkill2StrawDash(bot);
           }
@@ -3433,6 +4023,20 @@
     for (const enemy of state.heroes) {
       if (!enemy.alive || enemy.team === bot.team) continue;
       if (!isHeroVisibleToTeam(enemy, bot.team)) continue;
+      if (segmentIntersectsWall(bot.x, bot.y, enemy.x, enemy.y, 10)) continue;
+
+      const blockingTurret = state.turrets.find(t => {
+        if (!t.alive || t.team === bot.team) return false;
+        const enemyInTurret = Math.hypot(enemy.x - t.x, enemy.y - t.y) <= t.dangerRadius + 18;
+        if (!enemyInTurret) return false;
+        const hasMinionTank = state.minions.some(
+          m => m.alive && m.team === bot.team && Math.hypot(m.x - t.x, m.y - t.y) <= t.dangerRadius
+        );
+        const enemyAlmostDead = enemy.hp <= enemy.maxHp * 0.18;
+        return !hasMinionTank && (!enemyAlmostDead || hpPercent < 65);
+      });
+      if (blockingTurret) continue;
+
       const d = Math.hypot(enemy.x - bot.x, enemy.y - bot.y);
       if (d < nearestEnemyDist) {
         nearestEnemyDist = d;
@@ -3453,7 +4057,9 @@
       if (
         (bot.level || 1) >= ULT_CONFIG.unlockLevel &&
         bot.ultCooldown <= 0 &&
-        nearestEnemyDist <= ULT_CONFIG.range + 40
+        bot.stunTimer <= 0 &&
+        nearestEnemyDist <= ULT_CONFIG.range + 20 &&
+        nearestEnemy.hp > 28
       ) {
         performSkill3Ultimate(bot, Math.atan2(dy, dx));
       }
@@ -3593,6 +4199,7 @@
     }
 
     updateMinions(dt);
+    updateNeutrals(dt);
 
     const player = state.heroes[0];
     for (const hero of state.heroes) {
@@ -3610,6 +4217,11 @@
       if (hero.revealTimer > 0) hero.revealTimer = Math.max(0, hero.revealTimer - dt);
       if (hero.slowTimer > 0) hero.slowTimer = Math.max(0, hero.slowTimer - dt);
       if (hero.sugarRushTimer > 0) hero.sugarRushTimer = Math.max(0, hero.sugarRushTimer - dt);
+      if (hero.redBuffTimer > 0) hero.redBuffTimer = Math.max(0, hero.redBuffTimer - dt);
+      if (hero.blueBuffTimer > 0) {
+        hero.blueBuffTimer = Math.max(0, hero.blueBuffTimer - dt);
+        if (hero.blueBuffTimer === 0) recalcHeroStats(hero);
+      }
       if (hero.regenHpCooldown > 0) hero.regenHpCooldown = Math.max(0, hero.regenHpCooldown - dt);
       if (hero.regenHpTimer > 0) {
         hero.regenHpTimer = Math.max(0, hero.regenHpTimer - dt);
@@ -3644,6 +4256,7 @@
           hero.y = hero.spawnY;
           hero.waypointIdx = 1;
           hero.isRecalling = false;
+          hero.isRetreating = false;
           spawnParticles(hero.x, hero.y, hero.ringColor, 14, 100, 4);
         }
         continue;
@@ -3655,10 +4268,30 @@
 
       const ownBaseX = hero.team === 'blue' ? -ARENA.baseOffsetX : ARENA.baseOffsetX;
       if (Math.hypot(hero.x - ownBaseX, hero.y) < 110 && hero.hp < hero.maxHp) {
-        hero.hp = Math.min(hero.maxHp, hero.hp + 30 * dt);
+        hero.hp = Math.min(hero.maxHp, hero.hp + 34 * dt);
         if (Math.random() < 0.25) {
           spawnParticles(hero.x, hero.y, '#69f0ae', 1, 30, 3);
         }
+      }
+
+      const enemyBaseX = hero.team === 'blue' ? ARENA.baseOffsetX : -ARENA.baseOffsetX;
+      const distEnemyBase = Math.hypot(hero.x - enemyBaseX, hero.y);
+      if (distEnemyBase < 118) {
+        hero.fountainLaserCd = Math.max(0, (hero.fountainLaserCd || 0) - dt);
+        if (hero.fountainLaserCd <= 0) {
+          hero.fountainLaserCd = 0.42;
+          const laserDmg = 52 + (hero.level || 1) * 9;
+          hero.hp = Math.max(0, hero.hp - laserDmg);
+          hero.hitFlash = 0.16;
+          spawnParticles(hero.x, hero.y, hero.team === 'blue' ? '#ff5252' : '#40c4ff', 10, 110, 4);
+          spawnFloatingText(hero.x, hero.y - 28, `FOUNTAIN -${laserDmg}!`, '#ff5252', 13.5);
+          if (hero.hp <= 0) {
+            handleHeroDeath(hero, { name: 'BASE FOUNTAIN', team: hero.team === 'blue' ? 'red' : 'blue', isHero: false, isFountain: true });
+            continue;
+          }
+        }
+      } else {
+        hero.fountainLaserCd = 0;
       }
 
       const speedMult = (hero.slowTimer > 0 ? 0.72 : 1.0) + (hero.sugarRushTimer > 0 ? 0.16 : 0);
@@ -3711,20 +4344,32 @@
 
       if (hero.dashTimer > 0) {
         hero.dashTimer -= dt;
-        const dashSpeed = 620;
+        const dashSpeed = 640;
         hero.x += hero.dashDirX * dashSpeed * dt;
         hero.y += hero.dashDirY * dashSpeed * dt;
-        if (Math.random() < 0.65) {
-          spawnParticles(hero.x, hero.y, '#fff9c4', 1, 25, 4);
+        if (Math.random() < 0.7) {
+          spawnParticles(hero.x, hero.y, '#fff9c4', 1, 28, 4);
+        }
+        // Dash tembus tembok pembatas
+        const clamped = clampToArena(hero.x, hero.y, hero.radius + 4);
+        hero.x = clamped.x;
+        hero.y = clamped.y;
+
+        // Jika dash berakhir tepat di dalam tembok, dorong keluar ke sisi terdekat
+        if (hero.dashTimer <= 0) {
+          const exitWall = resolveWallCollisions(hero.x, hero.y, hero.radius);
+          const exitClamp = clampToArena(exitWall.x, exitWall.y, hero.radius + 4);
+          hero.x = exitClamp.x;
+          hero.y = exitClamp.y;
         }
       } else {
         hero.x += hero.vx * dt;
         hero.y += hero.vy * dt;
+        const wallResolved = resolveWallCollisions(hero.x, hero.y, hero.radius);
+        const clamped = clampToArena(wallResolved.x, wallResolved.y, hero.radius + 4);
+        hero.x = clamped.x;
+        hero.y = clamped.y;
       }
-
-      const clamped = clampToArena(hero.x, hero.y, hero.radius + 4);
-      hero.x = clamped.x;
-      hero.y = clamped.y;
     }
 
     for (let i = 0; i < state.heroes.length; i++) {
@@ -3791,6 +4436,22 @@
         }
       }
 
+      const hasEnemyMinionInRange = state.minions.some(
+        m => m.alive && m.team !== turret.team && Math.hypot(m.x - turret.x, m.y - turret.y) <= turret.dangerRadius
+      );
+
+      if (!locked && !hasEnemyMinionInRange) {
+        let bestHeroDist = turret.dangerRadius;
+        for (const h of state.heroes) {
+          if (!h.alive || h.team === turret.team) continue;
+          const d = Math.hypot(h.x - turret.x, h.y - turret.y);
+          if (d <= bestHeroDist) {
+            bestHeroDist = d;
+            locked = h;
+          }
+        }
+      }
+
       if (!locked) {
         let bestMinionDist = turret.dangerRadius;
         for (const m of state.minions) {
@@ -3815,27 +4476,134 @@
         }
       }
 
+      if (!locked || !locked.alive || locked !== turret.rampTarget) {
+        turret.rampTarget = locked && locked.alive ? locked : null;
+        turret.rampStacks = 0;
+      }
+
       turret.target = locked;
 
       if (locked && turret.fireCooldown <= 0) {
-        turret.fireCooldown = 1.05;
+        turret.fireCooldown = 0.88;
+        const isHeroTarget = Boolean(locked.isHero || locked.isPlayer !== undefined);
+        const stacks = isHeroTarget ? Math.min(4, turret.rampStacks || 0) : 0;
+        const baseTurretDmg = turret.tier === 3 ? 34 : 26;
+        const shotDamage = isHeroTarget
+          ? Math.round(baseTurretDmg * (1 + stacks * 0.42))
+          : baseTurretDmg;
+
+        if (isHeroTarget) {
+          turret.rampStacks = Math.min(4, (turret.rampStacks || 0) + 1);
+          if (stacks >= 1) {
+            spawnFloatingText(
+              locked.x,
+              locked.y - 42,
+              stacks >= 4 ? 'TURRET MAX!' : `TURRET x${stacks + 1}`,
+              '#ff6e40',
+              11.5
+            );
+          }
+        }
+
         const ang = Math.atan2(locked.y - turret.y, locked.x - turret.x);
-        const spd = 430;
+        const spd = 485;
         state.projectiles.push({
           kind: 'turret_shot',
           team: turret.team,
-          owner: null,
+          owner: { isTurretShot: true, team: turret.team, name: 'TURRET' },
           targetEntity: locked,
           x: turret.x,
           y: turret.y - 10,
           vx: Math.cos(ang) * spd,
           vy: Math.sin(ang) * spd,
-          radius: 6,
-          damage: turret.tier === 3 ? 26 : 19,
-          life: 1.25
+          radius: 6.5,
+          damage: shotDamage,
+          life: 1.5
         });
-        if (player && Math.hypot(turret.x - player.x, turret.y - player.y) < 520) {
+        if (player && Math.hypot(turret.x - player.x, turret.y - player.y) < 560) {
           sfx.turretShot(turret.team === 'red');
+        }
+      }
+    }
+
+    function triggerProjectileExplosion(p, directTarget = null, directType = null) {
+      const isShot = p.kind === 'boba_shot' || p.kind === 'basic_shot';
+      if (!isShot) {
+        if (directType === 'hero' && directTarget) {
+          applyDamageToHero(directTarget, p.damage, p.owner, Boolean(p.isCrit), Boolean(p.chilled));
+        } else if (directType === 'minion' && directTarget) {
+          applyDamageToMinion(directTarget, p.damage, p.owner);
+        } else if (directType === 'turret' && directTarget) {
+          applyDamageToTurret(directTarget, p.damage, p.owner);
+        }
+        return;
+      }
+
+      const blastRadius = p.kind === 'boba_shot' ? 68 : 48;
+      const blastColor = p.chilled
+        ? '#80deea'
+        : (p.kind === 'boba_shot' ? '#ffd54f' : (p.subRole === 'archer' ? '#aed581' : '#ffb74d'));
+
+      if (Array.isArray(state.ultZones)) {
+        state.ultZones.push({
+          x: p.x,
+          y: p.y,
+          radius: blastRadius,
+          team: p.team,
+          color: blastColor,
+          life: 0.24,
+          maxLife: 0.24
+        });
+      }
+      spawnParticles(p.x, p.y, blastColor, p.kind === 'boba_shot' ? 14 : 9, 115, p.kind === 'boba_shot' ? 4.2 : 3.2);
+      if (p.owner && p.owner.isPlayer) {
+        sfx.bobaPop();
+      }
+
+      const splashScale = directTarget ? 0.65 : 0.85;
+
+      for (const h of state.heroes) {
+        if (!h.alive || h.team === p.team) continue;
+        if (Math.hypot(h.x - p.x, h.y - p.y) <= blastRadius + h.radius) {
+          const isDirect = directType === 'hero' && directTarget === h;
+          const dmg = isDirect ? p.damage : Math.max(4, Math.round(p.damage * splashScale));
+          applyDamageToHero(h, dmg, p.owner, isDirect && Boolean(p.isCrit), Boolean(p.chilled));
+        }
+      }
+
+      for (const m of state.minions) {
+        if (!m.alive || m.team === p.team) continue;
+        if (Math.hypot(m.x - p.x, m.y - p.y) <= blastRadius + m.radius) {
+          const isDirect = directType === 'minion' && directTarget === m;
+          const minionBonus = p.kind === 'basic_shot' ? 3 : 0;
+          const dmg = isDirect
+            ? (p.damage + minionBonus)
+            : Math.max(3, Math.round((p.damage + minionBonus) * splashScale));
+          applyDamageToMinion(m, dmg, p.owner);
+        }
+      }
+
+      for (const t of state.turrets) {
+        if (!t.alive || t.team === p.team) continue;
+        if (Math.hypot(t.x - p.x, t.y - p.y) <= blastRadius + t.radius) {
+          const isDirect = directType === 'turret' && directTarget === t;
+          const baseT = isDirect ? p.damage : Math.max(3, Math.round(p.damage * splashScale));
+          const turretDmg = Math.round(baseT * (1 + (p.turretBonus || 0)));
+          applyDamageToTurret(t, turretDmg, p.owner);
+        }
+      }
+
+      if (Array.isArray(state.neutrals)) {
+        for (const nm of state.neutrals) {
+          if (!nm.alive) continue;
+          if (Math.hypot(nm.x - p.x, nm.y - p.y) <= blastRadius + nm.radius) {
+            const isDirect = directType === 'neutral' && directTarget === nm;
+            const jungleBonus = p.kind === 'basic_shot' ? 4 : 0;
+            const dmg = isDirect
+              ? (p.damage + jungleBonus)
+              : Math.max(4, Math.round((p.damage + jungleBonus) * splashScale));
+            applyDamageToNeutral(nm, dmg, p.owner);
+          }
         }
       }
     }
@@ -3843,10 +4611,6 @@
     for (let i = state.projectiles.length - 1; i >= 0; i--) {
       const p = state.projectiles[i];
       p.life -= dt;
-      if (p.life <= 0) {
-        state.projectiles.splice(i, 1);
-        continue;
-      }
 
       if (p.kind === 'turret_shot' && p.targetEntity && p.targetEntity.alive) {
         const ang = Math.atan2(p.targetEntity.y - p.y, p.targetEntity.x - p.x);
@@ -3858,16 +4622,35 @@
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
+      if (p.life <= 0) {
+        triggerProjectileExplosion(p, null, null);
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+
       let hit = false;
 
-      for (const h of state.heroes) {
-        if (!h.alive || h.team === p.team) continue;
-        if (p.kind === 'turret_shot' && p.targetEntity && h !== p.targetEntity) continue;
-        if (Math.hypot(h.x - p.x, h.y - p.y) <= h.radius + p.radius) {
-          applyDamageToHero(h, p.damage, p.owner, Boolean(p.isCrit), Boolean(p.chilled));
-          if (p.owner && p.owner.isPlayer && p.kind === 'boba_shot') sfx.bobaPop();
-          hit = true;
-          break;
+      // Peluru hero ranged (basic_shot) & skill shot (boba_shot) menembus tembok
+      if (p.kind !== 'turret_shot' && p.kind !== 'basic_shot' && p.kind !== 'boba_shot') {
+        for (const w of MAP_WALLS) {
+          const cp = closestPointOnSegment(p.x, p.y, w.x1, w.y1, w.x2, w.y2);
+          if (Math.hypot(p.x - cp.x, p.y - cp.y) <= w.r + p.radius * 0.65) {
+            spawnParticles(p.x, p.y, '#d7ccc8', 4, 55, 2.5);
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      if (!hit) {
+        for (const h of state.heroes) {
+          if (!h.alive || h.team === p.team) continue;
+          if (p.kind === 'turret_shot' && p.targetEntity && h !== p.targetEntity) continue;
+          if (Math.hypot(h.x - p.x, h.y - p.y) <= h.radius + p.radius) {
+            triggerProjectileExplosion(p, h, 'hero');
+            hit = true;
+            break;
+          }
         }
       }
 
@@ -3876,8 +4659,7 @@
           if (!m.alive || m.team === p.team) continue;
           if (p.kind === 'turret_shot' && p.targetEntity && m !== p.targetEntity) continue;
           if (Math.hypot(m.x - p.x, m.y - p.y) <= m.radius + p.radius) {
-            const minionBonus = p.kind === 'basic_shot' ? 3 : 0;
-            applyDamageToMinion(m, p.damage + minionBonus, p.owner);
+            triggerProjectileExplosion(p, m, 'minion');
             hit = true;
             break;
           }
@@ -3888,9 +4670,18 @@
         for (const t of state.turrets) {
           if (!t.alive || t.team === p.team) continue;
           if (Math.hypot(t.x - p.x, t.y - p.y) <= t.radius + p.radius) {
-            const turretDmg = Math.round(p.damage * (1 + (p.turretBonus || 0)));
-            applyDamageToTurret(t, turretDmg, p.owner);
-            if (p.owner && p.owner.isPlayer && p.kind === 'boba_shot') sfx.bobaPop();
+            triggerProjectileExplosion(p, t, 'turret');
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      if (!hit && Array.isArray(state.neutrals) && (p.kind === 'boba_shot' || p.kind === 'basic_shot')) {
+        for (const nm of state.neutrals) {
+          if (!nm.alive) continue;
+          if (Math.hypot(nm.x - p.x, nm.y - p.y) <= nm.radius + p.radius) {
+            triggerProjectileExplosion(p, nm, 'neutral');
             hit = true;
             break;
           }
@@ -4543,6 +5334,51 @@
     ctx.restore();
   }
 
+  function drawFittedText(text, x, y, maxWidth, baseSize, weight = '700', color = '#ffffff', align = 'left') {
+    ctx.save();
+    let size = baseSize;
+    ctx.font = `${weight} ${size}px ${UI_FONT}`;
+    while (size > 7.5 && ctx.measureText(text).width > maxWidth) {
+      size -= 0.5;
+      ctx.font = `${weight} ${size}px ${UI_FONT}`;
+    }
+    ctx.textAlign = align;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y, maxWidth);
+    ctx.restore();
+  }
+
+  function drawWrappedText(text, cx, startY, maxWidth, lineHeight, maxLines = 2) {
+    const words = String(text).split(' ');
+    const lines = [];
+    let currentLine = '';
+
+    for (const word of words) {
+      const testLine = currentLine ? `${currentLine} ${word}` : word;
+      if (ctx.measureText(testLine).width <= maxWidth) {
+        currentLine = testLine;
+      } else {
+        if (currentLine) lines.push(currentLine);
+        currentLine = word;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+
+    const visibleLines = lines.slice(0, maxLines);
+    if (lines.length > maxLines) {
+      let last = visibleLines[maxLines - 1];
+      while (last.length > 3 && ctx.measureText(`${last}...`).width > maxWidth) {
+        last = last.slice(0, -1);
+      }
+      visibleLines[maxLines - 1] = `${last}...`;
+    }
+
+    visibleLines.forEach((line, idx) => {
+      ctx.fillText(line, cx, startY + idx * lineHeight);
+    });
+    return visibleLines.length;
+  }
+
   function renderLobby() {
     const w = logicalW;
     const h = logicalH;
@@ -4584,7 +5420,12 @@
 
     drawSettingsButton();
 
+    // --- PANEL KIRI: SHOWCASE HERO ---
     const sc = uiLayout.lobbyShowcaseCard;
+    const scPad = 14;
+    const scInnerW = sc.w - scPad * 2;
+    const scCenterX = sc.x + sc.w / 2;
+
     ctx.save();
     drawRoundedRect(sc.x, sc.y, sc.w, sc.h, 18);
     ctx.fillStyle = 'rgba(20, 10, 5, 0.66)';
@@ -4593,20 +5434,17 @@
     ctx.strokeStyle = 'rgba(255, 213, 79, 0.45)';
     ctx.stroke();
 
-    const pillW = Math.min(168, sc.w - 24);
-    drawRoundedRect(sc.x + sc.w / 2 - pillW / 2, sc.y + 12, pillW, 20, 10);
+    const pillW = Math.min(176, scInnerW);
+    drawRoundedRect(scCenterX - pillW / 2, sc.y + 12, pillW, 20, 10);
     ctx.fillStyle = 'rgba(2, 136, 209, 0.35)';
     ctx.fill();
-    ctx.font = `800 9px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#81d4fa';
-    ctx.fillText(selectedHero.tag, sc.x + sc.w / 2, sc.y + 25);
+    drawFittedText(selectedHero.tag, scCenterX, sc.y + 25, pillW - 14, 9, '800', '#81d4fa', 'center');
 
-    const bobOffset = Math.sin(t * 3.2) * 4;
-    const heroRadius = Math.max(26, Math.min(38, Math.round(sc.h * 0.135)));
-    const heroCenterY = sc.y + Math.round(sc.h * 0.34) + bobOffset;
+    const bobOffset = Math.sin(t * 3.2) * 3.5;
+    const heroRadius = Math.max(22, Math.min(34, Math.round(sc.h * 0.12)));
+    const heroCenterY = sc.y + Math.round(sc.h * 0.31) + bobOffset;
     drawFlatBobaCharacter(
-      sc.x + sc.w / 2,
+      scCenterX,
       heroCenterY,
       heroRadius,
       selectedHero.fillPrimary,
@@ -4616,27 +5454,38 @@
       true
     );
 
-    const nameY = sc.y + Math.round(sc.h * 0.58);
-    ctx.font = `900 ${Math.max(15, Math.min(19, Math.round(sc.w * 0.072)))}px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    drawOutlinedText(selectedHero.name, sc.x + sc.w / 2, nameY, '#ffd54f', 'rgba(0,0,0,0.85)', 2.4);
+    const bBtn0 = uiLayout.lobbyBuildBtns[0];
+    const buildHeaderY = bBtn0.y - 7;
+    const nameY = sc.y + Math.round(sc.h * 0.53);
 
-    ctx.font = `800 9.5px ${UI_FONT}`;
-    ctx.fillStyle = '#aed581';
-    ctx.fillText(
-      `TIPE: ${selectedHero.roleLabel}  •  JARAK SERANG: ${selectedHero.attackRange} px`,
-      sc.x + sc.w / 2,
-      nameY + 14
+    const nameSize = Math.max(14, Math.min(18, Math.round(sc.w * 0.068)));
+    ctx.font = `900 ${nameSize}px ${UI_FONT}`;
+    ctx.textAlign = 'center';
+    drawOutlinedText(selectedHero.name, scCenterX, nameY, '#ffd54f', 'rgba(0,0,0,0.85)', 2.4);
+
+    // Sub-info tipe & range otomatis mengecil jika kartu sempit
+    const roleInfoY = nameY + 15;
+    drawFittedText(
+      `TIPE: ${selectedHero.roleLabel} • RANGE: ${selectedHero.attackRange} px`,
+      scCenterX,
+      roleInfoY,
+      scInnerW,
+      9.2,
+      '800',
+      '#aed581',
+      'center'
     );
 
-    ctx.font = `600 9.5px ${UI_FONT}`;
+    // Deskripsi hero otomatis di-wrap maksimal 2 baris di dalam batas kartu
+    const descStartY = roleInfoY + 14;
+    const availDescH = Math.max(14, buildHeaderY - 10 - descStartY);
+    const maxDescLines = availDescH >= 24 ? 2 : 1;
+    ctx.font = `600 9px ${UI_FONT}`;
+    ctx.textAlign = 'center';
     ctx.fillStyle = '#e0d6cc';
-    ctx.fillText(selectedHero.desc, sc.x + sc.w / 2, nameY + 28);
+    drawWrappedText(selectedHero.desc, scCenterX, descStartY, scInnerW, 12, maxDescLines);
 
-    const bBtn0 = uiLayout.lobbyBuildBtns[0];
-    ctx.font = `800 8.5px ${UI_FONT}`;
-    ctx.fillStyle = '#ffd54f';
-    ctx.fillText('REKOMENDASI BUILD ITEM', sc.x + sc.w / 2, bBtn0.y - 5);
+    drawFittedText('REKOMENDASI BUILD ITEM', scCenterX, buildHeaderY, scInnerW, 8.5, '800', '#ffd54f', 'center');
 
     for (const bBtn of uiLayout.lobbyBuildBtns) {
       const active = lobbyState.selectedBuild === bBtn.id;
@@ -4647,47 +5496,57 @@
       ctx.strokeStyle = active ? '#ffd54f' : 'rgba(255, 255, 255, 0.2)';
       ctx.stroke();
 
-      ctx.font = `800 8.5px ${UI_FONT}`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = active ? '#ffd54f' : '#ffffff';
-      ctx.fillText(bBtn.label, bBtn.x + bBtn.w / 2, bBtn.y + bBtn.h / 2 + 3);
+      drawFittedText(
+        bBtn.label,
+        bBtn.x + bBtn.w / 2,
+        bBtn.y + bBtn.h / 2 + 3,
+        bBtn.w - 8,
+        8.5,
+        '800',
+        active ? '#ffd54f' : '#ffffff',
+        'center'
+      );
     }
     ctx.restore();
 
+    // --- PANEL KANAN: JUDUL, HERO CARDS, LANE & PLAY ---
     const rightX = uiLayout.lobbyPlayBtn.x;
     const rightW = uiLayout.lobbyPlayBtn.w;
     const rightCenterX = rightX + rightW / 2;
 
     ctx.save();
-    const titleSize = Math.max(24, Math.min(34, Math.round(sc.h * 0.11)));
+    const titleSize = Math.max(22, Math.min(32, Math.round(sc.h * 0.105)));
     ctx.font = `900 ${titleSize}px ${UI_FONT}`;
     ctx.textAlign = 'left';
-    drawOutlinedText('BOBA LEGEND', rightX, sc.y + titleSize + 2, '#ffd54f', 'rgba(0, 0, 0, 0.9)', 3.5);
+    const maxTitleW = rightW - 88;
+    drawOutlinedText('BOBA LEGEND', rightX, sc.y + titleSize, '#ffd54f', 'rgba(0, 0, 0, 0.9)', 3.5);
 
-    const titleTextW = ctx.measureText('BOBA LEGEND').width;
+    const titleTextW = Math.min(maxTitleW, ctx.measureText('BOBA LEGEND').width);
     const badgeX = Math.min(rightX + rightW - 76, rightX + titleTextW + 12);
-    const badgeY = sc.y + 8;
-    drawRoundedRect(badgeX, badgeY, 76, 26, 8);
+    const badgeY = sc.y + Math.max(4, titleSize - 22);
+    drawRoundedRect(badgeX, badgeY, 76, 24, 8);
     ctx.fillStyle = '#e53935';
     ctx.fill();
-    ctx.font = `900 13px ${UI_FONT}`;
+    ctx.font = `900 12px ${UI_FONT}`;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText('3v3 MOBA', badgeX + 38, badgeY + 18);
+    ctx.fillText('3v3 MOBA', badgeX + 38, badgeY + 16.5);
 
-    ctx.font = `600 11px ${UI_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#d7ccc8';
-    ctx.fillText('Top: Archer (162) • Mid: Mage (145) • Bot: Tank (74) • Tower: 185/210', rightX, sc.y + titleSize + 20);
+    const activeLaneOpt = LANE_OPTIONS.find(l => l.id === lobbyState.selectedLane) || LANE_OPTIONS[0];
+    drawFittedText(
+      `Hero: ${selectedHero.name} (${selectedHero.roleLabel}) • Lane: ${activeLaneOpt.label} • Range: ${selectedHero.attackRange} px`,
+      rightX,
+      sc.y + titleSize + 17,
+      rightW,
+      10.5,
+      '600',
+      '#d7ccc8',
+      'left'
+    );
     ctx.restore();
 
     const heroCard0 = uiLayout.lobbyHeroCards[0];
-    ctx.save();
-    ctx.font = `800 10.5px ${UI_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fff59d';
-    ctx.fillText('1. PILIH RASA & TIPE HERO BOBA', rightX, heroCard0.y - 6);
-    ctx.restore();
+    drawFittedText('1. PILIH RASA & TIPE HERO BOBA', rightX, heroCard0.y - 7, rightW, 10, '800', '#fff59d', 'left');
 
     uiLayout.lobbyHeroCards.forEach((card, idx) => {
       const hero = HERO_ROSTER[idx];
@@ -4700,8 +5559,8 @@
       ctx.strokeStyle = isSelected ? '#ffd54f' : 'rgba(255, 255, 255, 0.22)';
       ctx.stroke();
 
-      const miniR = Math.min(13, Math.round(card.h * 0.23));
-      const iconX = card.x + miniR + 10;
+      const miniR = Math.min(12, Math.round(card.h * 0.21));
+      const iconX = card.x + miniR + 9;
       const iconY = card.y + card.h / 2;
       drawFlatBobaCharacter(
         iconX,
@@ -4715,28 +5574,45 @@
       );
 
       const textX = iconX + miniR + 8;
-      ctx.font = `800 10px ${UI_FONT}`;
-      ctx.textAlign = 'left';
-      ctx.fillStyle = isSelected ? '#ffffff' : '#e0d6cc';
-      ctx.fillText(hero.name, textX, card.y + card.h * 0.36);
+      const availCardTextW = Math.max(36, card.x + card.w - textX - 8);
 
-      ctx.font = `700 8.5px ${UI_FONT}`;
-      ctx.fillStyle = isSelected ? '#ffd54f' : '#90caf9';
-      ctx.fillText(`${hero.defaultLane.toUpperCase()} • ${hero.roleLabel}`, textX, card.y + card.h * 0.61);
+      drawFittedText(
+        hero.name,
+        textX,
+        card.y + card.h * 0.34,
+        availCardTextW,
+        9.8,
+        '800',
+        isSelected ? '#ffffff' : '#e0d6cc',
+        'left'
+      );
 
-      ctx.font = `600 8px ${UI_FONT}`;
-      ctx.fillStyle = '#aed581';
-      ctx.fillText(`Range: ${hero.attackRange} px`, textX, card.y + card.h * 0.83);
+      drawFittedText(
+        `${hero.defaultLane.toUpperCase()} • ${hero.roleLabel}`,
+        textX,
+        card.y + card.h * 0.59,
+        availCardTextW,
+        8.2,
+        '700',
+        isSelected ? '#ffd54f' : '#90caf9',
+        'left'
+      );
+
+      drawFittedText(
+        `Range: ${hero.attackRange} px`,
+        textX,
+        card.y + card.h * 0.82,
+        availCardTextW,
+        8,
+        '600',
+        '#aed581',
+        'left'
+      );
       ctx.restore();
     });
 
     const laneBtn0 = uiLayout.lobbyLaneBtns[0];
-    ctx.save();
-    ctx.font = `800 10.5px ${UI_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fff59d';
-    ctx.fillText('2. PILIH JALUR PERTEMPURAN (LANE)', rightX, laneBtn0.y - 6);
-    ctx.restore();
+    drawFittedText('2. PILIH JALUR PERTEMPURAN (LANE)', rightX, laneBtn0.y - 7, rightW, 10, '800', '#fff59d', 'left');
 
     uiLayout.lobbyLaneBtns.forEach((btn, idx) => {
       const laneOpt = LANE_OPTIONS[idx];
@@ -4749,10 +5625,16 @@
       ctx.strokeStyle = active ? '#4fc3f7' : 'rgba(255, 255, 255, 0.22)';
       ctx.stroke();
 
-      ctx.font = `800 10.5px ${UI_FONT}`;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(`${laneOpt.label} (${laneOpt.sub})`, btn.x + btn.w / 2, btn.y + btn.h / 2 + 4);
+      drawFittedText(
+        `${laneOpt.label} (${laneOpt.sub})`,
+        btn.x + btn.w / 2,
+        btn.y + btn.h / 2 + 3.5,
+        btn.w - 12,
+        10,
+        '800',
+        '#ffffff',
+        'center'
+      );
       ctx.restore();
     });
 
@@ -4766,24 +5648,29 @@
     ctx.strokeStyle = pulse > 0.5 ? '#6ee7b7' : '#34d399';
     ctx.stroke();
 
-    ctx.font = `900 ${Math.max(15, Math.min(18, Math.round(pb.h * 0.36)))}px ${UI_FONT}`;
+    const playFontSize = Math.max(14, Math.min(18, Math.round(pb.h * 0.36)));
+    ctx.font = `900 ${playFontSize}px ${UI_FONT}`;
     ctx.textAlign = 'center';
     drawOutlinedText(
-      `MULAI PERTANDINGAN 3v3  ▶`,
+      'MULAI PERTANDINGAN 3v3  ▶',
       rightCenterX,
-      pb.y + pb.h / 2 + 6,
+      pb.y + pb.h / 2 + 5.5,
       '#ffffff',
       'rgba(0, 0, 0, 0.55)',
       2.2
     );
     ctx.restore();
 
-    ctx.save();
-    ctx.font = `600 10px ${UI_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.fillText('Tekan ENTER / SPACE atau ketuk MULAI PERTANDINGAN untuk masuk ke arena', w / 2, h - 12);
-    ctx.restore();
+    drawFittedText(
+      'Tekan ENTER / SPACE atau ketuk MULAI PERTANDINGAN untuk masuk ke arena',
+      w / 2,
+      h - 12,
+      w - 32,
+      9.8,
+      '600',
+      'rgba(255, 255, 255, 0.55)',
+      'center'
+    );
 
     renderSettingsModal();
   }
@@ -4823,11 +5710,29 @@
       ctx.fillRect(gx, -740, 75, 1480);
     }
 
-    ctx.strokeStyle = '#dfcc63';
-    ctx.lineWidth = ARENA.laneHalfWidth * 2;
+    // Central MOBA River (vertical crossing at x = 0 connecting Top, Mid, and Bot)
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(0, r);
+    ctx.strokeStyle = 'rgba(2, 136, 209, 0.34)';
+    ctx.lineWidth = 148;
+    ctx.lineCap = 'butt';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.lineTo(0, r);
+    ctx.strokeStyle = 'rgba(79, 195, 247, 0.25)';
+    ctx.lineWidth = 88;
+    ctx.stroke();
+    ctx.restore();
+
+    // Outer Stone Curb for Wide MOBA Lanes
+    ctx.strokeStyle = '#9e8c3a';
+    ctx.lineWidth = ARENA.laneHalfWidth * 2 + 12;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-
     for (const laneName of ['top', 'mid', 'bot']) {
       const pts = LANE_PATHS[laneName];
       ctx.beginPath();
@@ -4838,8 +5743,24 @@
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(255, 249, 196, 0.35)';
-    ctx.lineWidth = 5;
+    // Main Wide Lane Road Surface
+    ctx.strokeStyle = '#dfcc63';
+    ctx.lineWidth = ARENA.laneHalfWidth * 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const laneName of ['top', 'mid', 'bot']) {
+      const pts = LANE_PATHS[laneName];
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+    }
+
+    // Subtle Inner Lane Trim & Center Guide
+    ctx.strokeStyle = 'rgba(255, 249, 196, 0.38)';
+    ctx.lineWidth = 6;
     for (const laneName of ['top', 'mid', 'bot']) {
       const pts = LANE_PATHS[laneName];
       ctx.beginPath();
@@ -5016,6 +5937,18 @@
         ctx.restore();
       }
 
+      if (m.role === 'boba_lord') {
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath();
+        ctx.moveTo(-10, -m.radius + 1);
+        ctx.lineTo(-5, -m.radius - 9);
+        ctx.lineTo(0, -m.radius - 3);
+        ctx.lineTo(5, -m.radius - 9);
+        ctx.lineTo(10, -m.radius + 1);
+        ctx.closePath();
+        ctx.fill();
+      }
+
       ctx.save();
       ctx.rotate(m.angle);
       ctx.fillStyle = '#111111';
@@ -5035,6 +5968,63 @@
 
       ctx.restore();
     }
+  }
+
+  function renderWalls() {
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // 1. Ground Shadow
+    for (const w of MAP_WALLS) {
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1 + 7);
+      ctx.lineTo(w.x2, w.y2 + 7);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.lineWidth = w.r * 2 + 4;
+      ctx.stroke();
+    }
+
+    // 2. Dark Stone Wall Base / Cliff Rim
+    for (const w of MAP_WALLS) {
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1 + 2);
+      ctx.lineTo(w.x2, w.y2 + 2);
+      ctx.strokeStyle = '#3e2723';
+      ctx.lineWidth = w.r * 2;
+      ctx.stroke();
+    }
+
+    // 3. Stone Body
+    for (const w of MAP_WALLS) {
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1 - 2);
+      ctx.lineTo(w.x2, w.y2 - 2);
+      ctx.strokeStyle = '#6d4c41';
+      ctx.lineWidth = w.r * 2 - 5;
+      ctx.stroke();
+    }
+
+    // 4. Moss / Jungle Top Cap
+    for (const w of MAP_WALLS) {
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1 - 5);
+      ctx.lineTo(w.x2, w.y2 - 5);
+      ctx.strokeStyle = '#2e7d32';
+      ctx.lineWidth = w.r * 2 - 14;
+      ctx.stroke();
+    }
+
+    // 5. Top Rim Highlight
+    for (const w of MAP_WALLS) {
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1 - 6);
+      ctx.lineTo(w.x2, w.y2 - 6);
+      ctx.strokeStyle = 'rgba(165, 214, 167, 0.45)';
+      ctx.lineWidth = Math.max(4, w.r * 0.45);
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   function renderBushes() {
@@ -5068,6 +6058,102 @@
       ctx.arc(-r * 0.14, r * 0.1, r * 0.22, 0, Math.PI * 2);
       ctx.arc(r * 0.26, r * 0.26, r * 0.18, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  function renderNeutrals() {
+    if (!Array.isArray(state.neutrals)) return;
+
+    for (const m of state.neutrals) {
+      if (m.kind === 'turtle' || m.kind === 'lord') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(m.homeX, m.homeY, 64, 0, Math.PI * 2);
+        ctx.fillStyle = m.kind === 'turtle' ? 'rgba(255, 213, 79, 0.10)' : 'rgba(171, 71, 188, 0.12)';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.setLineDash([7, 5]);
+        ctx.strokeStyle = m.kind === 'turtle' ? 'rgba(255, 213, 79, 0.45)' : 'rgba(206, 147, 216, 0.5)';
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (!m.alive) {
+        if (m.kind === 'turtle' || m.kind === 'lord') {
+          ctx.save();
+          ctx.font = `800 10px ${UI_FONT}`;
+          ctx.textAlign = 'center';
+          drawOutlinedText(
+            `${m.kind === 'turtle' ? 'BOBA TURTLE' : 'BOBA LORD'}: ${Math.ceil(m.respawnTimer)}s`,
+            m.homeX,
+            m.homeY + 4,
+            '#e0e0e0',
+            'rgba(0,0,0,0.8)',
+            2.2
+          );
+          ctx.restore();
+        }
+        continue;
+      }
+
+      ctx.save();
+      ctx.translate(m.x, m.y);
+
+      if (m.kind !== 'creep') {
+        ctx.beginPath();
+        ctx.arc(0, 0, m.radius + 7, 0, Math.PI * 2);
+        ctx.strokeStyle = m.primaryColor;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.arc(0, 4, m.radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, m.radius + 2, 0, Math.PI * 2);
+      ctx.fillStyle = m.hitFlash > 0 ? '#ffffff' : m.secondaryColor;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, m.radius, 0, Math.PI * 2);
+      ctx.fillStyle = m.hitFlash > 0 ? '#ffffff' : m.primaryColor;
+      ctx.fill();
+
+      ctx.fillStyle = '#261206';
+      ctx.beginPath();
+      ctx.arc(-m.radius * 0.28, 2, m.radius * 0.22, 0, Math.PI * 2);
+      ctx.arc(m.radius * 0.25, 3, m.radius * 0.2, 0, Math.PI * 2);
+      ctx.arc(0, -m.radius * 0.26, m.radius * 0.21, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (m.kind === 'lord') {
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath();
+        ctx.moveTo(-12, -m.radius + 2);
+        ctx.lineTo(-7, -m.radius - 11);
+        ctx.lineTo(0, -m.radius - 4);
+        ctx.lineTo(7, -m.radius - 11);
+        ctx.lineTo(12, -m.radius + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      const barW = m.kind === 'creep' ? 28 : (m.kind === 'buff_monster' ? 40 : 58);
+      const barH = m.kind === 'creep' ? 3.5 : 5;
+      const barY = -m.radius - 12;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+      ctx.fillRect(-barW / 2, barY, barW, barH);
+      ctx.fillStyle = m.primaryColor;
+      ctx.fillRect(-barW / 2 + 1, barY + 1, (barW - 2) * (m.hp / m.maxHp), barH - 2);
+
+      ctx.font = `800 ${m.kind === 'creep' ? 8.5 : 9.5}px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      drawOutlinedText(m.name, 0, barY - 4, '#ffffff', 'rgba(0,0,0,0.85)', 2.2);
 
       ctx.restore();
     }
@@ -5154,6 +6240,22 @@
         ctx.arc(0, 0, h.radius + 6, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(128, 222, 234, 0.8)';
         ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      if ((h.redBuffTimer || 0) > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 8, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 112, 67, 0.9)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+
+      if ((h.blueBuffTimer || 0) > 0) {
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius + 11, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(79, 195, 247, 0.9)';
+        ctx.lineWidth = 2.5;
         ctx.stroke();
       }
 
@@ -5533,8 +6635,19 @@
     ctx.fillStyle = '#057a55';
     ctx.fill();
 
+    // River on minimap
+    ctx.beginPath();
+    ctx.moveTo(0, -ARENA.capRadius * mapScaleY);
+    ctx.lineTo(0, ARENA.capRadius * mapScaleY);
+    ctx.strokeStyle = 'rgba(79, 195, 247, 0.45)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Wider lanes on minimap
     ctx.strokeStyle = '#dfcc63';
-    ctx.lineWidth = 2.0;
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const laneName of ['top', 'mid', 'bot']) {
       const pts = LANE_PATHS[laneName];
       ctx.beginPath();
@@ -5542,6 +6655,17 @@
       for (let i = 1; i < pts.length; i++) {
         ctx.lineTo(pts[i].x * mapScaleX, pts[i].y * mapScaleY);
       }
+      ctx.stroke();
+    }
+
+    // Jungle walls on minimap
+    ctx.strokeStyle = '#3e2723';
+    ctx.lineCap = 'round';
+    for (const w of MAP_WALLS) {
+      ctx.beginPath();
+      ctx.moveTo(w.x1 * mapScaleX, w.y1 * mapScaleY);
+      ctx.lineTo(w.x2 * mapScaleX, w.y2 * mapScaleY);
+      ctx.lineWidth = Math.max(2, w.r * 2 * mapScaleX);
       ctx.stroke();
     }
 
@@ -5555,7 +6679,19 @@
     for (const m of state.minions) {
       if (!m.alive) continue;
       ctx.fillStyle = m.team === 'blue' ? '#4fc3f7' : '#ff8a80';
-      ctx.fillRect(m.x * mapScaleX - 0.9, m.y * mapScaleY - 0.9, 1.8, 1.8);
+      const sz = m.role === 'boba_lord' ? 3.6 : 1.8;
+      ctx.fillRect(m.x * mapScaleX - sz / 2, m.y * mapScaleY - sz / 2, sz, sz);
+    }
+
+    if (Array.isArray(state.neutrals)) {
+      for (const nm of state.neutrals) {
+        if (!nm.alive) continue;
+        ctx.beginPath();
+        const rDot = (nm.kind === 'turtle' || nm.kind === 'lord') ? 3.2 : (nm.kind === 'buff_monster' ? 2.3 : 1.6);
+        ctx.arc(nm.x * mapScaleX, nm.y * mapScaleY, rDot, 0, Math.PI * 2);
+        ctx.fillStyle = nm.primaryColor;
+        ctx.fill();
+      }
     }
 
     for (const hero of state.heroes) {
@@ -5656,25 +6792,31 @@
       const alpha = Math.min(1, state.announcer.timer * 2.5);
       ctx.save();
       ctx.globalAlpha = alpha;
-      const bW = Math.min(410, w - 340);
-      const bH = 50;
-      const bX = w / 2 - bW / 2;
-      const bY = 66;
+      const safeLeft = 184;
+      const safeRight = w - 62;
+      const availW = Math.max(220, safeRight - safeLeft);
+      const bW = Math.min(400, availW);
+      const bH = 48;
+      const bX = Math.max(safeLeft, w / 2 - bW / 2);
+      const bCenterX = bX + bW / 2;
+      const bY = 64;
       drawRoundedRect(bX, bY, bW, bH, 14);
-      ctx.fillStyle = 'rgba(20, 12, 6, 0.76)';
+      ctx.fillStyle = 'rgba(20, 12, 6, 0.8)';
       ctx.fill();
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = state.announcer.color;
       ctx.stroke();
 
-      ctx.font = `800 16px ${UI_FONT}`;
+      const titleFontSize = bW < 280 ? 13 : 15;
+      ctx.font = `800 ${titleFontSize}px ${UI_FONT}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = state.announcer.color;
-      ctx.fillText(state.announcer.title, w / 2, bY + 22);
+      ctx.fillText(state.announcer.title, bCenterX, bY + 21, bW - 20);
 
-      ctx.font = `600 11px ${UI_FONT}`;
+      const subFontSize = bW < 280 ? 9.5 : 10.5;
+      ctx.font = `600 ${subFontSize}px ${UI_FONT}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(state.announcer.subtitle, w / 2, bY + 38);
+      ctx.fillText(state.announcer.subtitle, bCenterX, bY + 37, bW - 20);
       ctx.restore();
     }
 
@@ -6002,9 +7144,11 @@
     ctx.translate(-state.camera.x, -state.camera.y);
 
     renderArena();
+    renderWalls();
     renderTurretDangerZones();
     renderTurrets();
     renderMinions();
+    renderNeutrals();
     renderHeroes();
     renderBushes();
     renderProjectilesAndEffects();
